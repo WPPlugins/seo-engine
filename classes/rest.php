@@ -57,6 +57,13 @@ class Meow_SeoKissRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_update_skip_option' )
 			) );
+			register_rest_route( $this->namespace, '/get_ai_keywords', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_ai_keywords' )
+			) );
+			
+
 
 			// AI Engine
 			register_rest_route( $this->namespace, '/ai_suggestion', array(
@@ -221,6 +228,11 @@ class Meow_SeoKissRest
 			], 200 );
 		}
 
+		// Update the AI keywords.
+		$ai_keywords = $params['ai_keywords'] == '' ? null : explode(' ', $params['ai_keywords'] );
+		$this->update_or_delete_post_meta( $post_id, '_seo_kiss_ai_keywords', $ai_keywords );
+
+
 		// Update the post metadata.
 		$seo_title = $params['seo_title'] ?? null;
 		$seo_excerpt = $params['seo_excerpt'] ?? null;
@@ -256,6 +268,12 @@ class Meow_SeoKissRest
 	}
 
 	function update_or_delete_post_meta( $post_id, $meta_key, $meta_value ) {
+		//add post meta if non-existent
+		if ( !get_post_meta( $post_id, $meta_key ) ) {
+			add_post_meta( $post_id, $meta_key, $meta_value );
+			return;
+		}
+
 		if ( $meta_value ) {
 			update_post_meta( $post_id, $meta_key, $meta_value );
 		}
@@ -417,6 +435,39 @@ class Meow_SeoKissRest
 					'title' => str_replace('"', '', $matches[1]),
 					'excerpt' => str_replace('"', '', $matches[2]),
 					'slug' => str_replace('"', '', $matches[3]),
+				]
+			], 200 );
+	
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	}
+
+	function rest_get_ai_keywords( $request ){
+		try{
+			$params = $request->get_json_params();
+			$post = get_post( $params[ 'id' ] );
+	
+			if ( !$post ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Post not found.',
+				], 404 );
+			}
+	
+			$keywords = get_post_meta( $post->ID, '_seo_kiss_ai_keywords', true );
+	
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => [
+					'id_received' => $params[ 'id' ],
+					'keywords' => $keywords == '' ? [] : $keywords,
 				]
 			], 200 );
 	

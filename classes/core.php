@@ -538,6 +538,7 @@ class Meow_SeoKissCore
 
 			'seo_kiss_ai_magic_wand' => false,
 			'seo_kiss_ai_web_scraping' => false,
+			'seo_kiss_ai_keywords' => false,
 		);
 	}
 

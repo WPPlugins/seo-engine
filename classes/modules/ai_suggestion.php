@@ -5,6 +5,8 @@ class Meow_Modules_SeoKiss_Ai_Suggestion
     public static function prompt($post, $field, $customContent = null, $max_tokens = 150, $meta_key_seo_title = '_kiss_seo_title', $meta_key_seo_excerpt = '_kiss_seo_excerpt' ){
 
 		$language = get_option( 'seo_kiss_options', null )[ 'seo_kiss_language' ] ?? 'English';
+		$ai_keywords = get_option( 'seo_kiss_options', null )[ 'seo_kiss_ai_keywords' ] ?? false;
+
 		$originalContent = $customContent?? Meow_Modules_SeoKiss_Ai_Suggestion::get_post_sample_context( $post );
 		$prompt = "";
 		$max_tokens = $max_tokens;
@@ -46,6 +48,11 @@ class Meow_Modules_SeoKiss_Ai_Suggestion
 			case 'magic_fix_links_missing':
 				$prompt = sprintf( "Given the original title: \"%s\" and a sample from the post content : \"%s\", create a new, SEO-friendly paragraph \"You might be interested in\" that will add a few external embedded links to wikipedia articles that are related. The format should be \"Speaking of [keyword], you might be interested in  <a href=\"[https_link_to_article]\" target=\"_blank\">[wikipedia_article]</a>\".", $post->post_title, $originalContent );
 				break;
+		}
+
+		if ( $ai_keywords ) {
+			$keywords = get_post_meta( $post->ID, '_seo_kiss_ai_keywords', true );
+			$prompt = sprintf( '%s. The user wants this keywords to be what guides your suggestion : %s.', $prompt, implode(', ', $keywords) );
 		}
 
 		$prompt = sprintf( '%s (Respond in "%s")', $prompt, $language );
