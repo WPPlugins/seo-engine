@@ -110,7 +110,6 @@ class Meow_SeoKissCore
 			else {
 				//verify that the post still exists
 				$post = get_post( $duplicate_hashes[ $title_hash ] );
-				error_log( print_r( $post, true ) );
 				if( empty( $post ) || $post->post_status == 'trash') {
 					unset( $duplicate_hashes[ $title_hash ] );
 					update_option( 'seo_kiss_title_hashes', $duplicate_hashes );
@@ -287,6 +286,72 @@ class Meow_SeoKissCore
 
 	}
 
+	function google_custom_search( $params ) {
+		$url = "https://customsearch.googleapis.com/customsearch/v1";
+
+		$cx = get_option( 'seo_kiss_options' )[ 'seo_kiss_google_programmable_search_engine' ] ?? '';
+		$key = get_option( 'seo_kiss_options' )[ 'seo_kiss_google_api_key' ] ?? '';
+		$search_depth = (int)get_option( 'seo_kiss_options' )[ 'seo_kiss_google_search_depth' ] ?? 3;
+
+		if ( empty( $key ) ) { error_log( '[SEO_KISS] Google API Key is missing.' ); return false; }
+		if ( empty( $cx ) ) { error_log( '[SEO_KISS] Google Programmable Search Engine ID is missing.' ); return false; }
+
+		$user_website = $params['siteSearch__site_search'];
+		$top_competitors = array();
+		$rank = 1;
+
+		for ($i = 0; $i < $search_depth; $i++) {
+			$args = array(
+				'key' => $key,
+				'cx' => $cx,
+				'q' => $params['q__search'], // Search term
+				'cr' => $params['cr__country'],
+				'hl' => $params['hl__interface_language'],
+				'gl' => $params['gl__geolocation'],
+				'exactTerms' => $params['exactTerms__exact_terms'],
+				'excludeTerms' => $params['excludeTerms__exclude_terms'],
+				'filter' => $params['filter__filter'] ? '1' : '0',
+				'start' => $i * 10 + 1, // Start at the next set of results
+			);
+
+			$args = array_filter($args, function($value) { return !is_null($value) && $value !== ''; });
+			$query_string = http_build_query($args);
+
+			$full_url = $url . '?' . $query_string;
+			$response = wp_remote_get($full_url);
+
+			if ( is_wp_error( $response ) ) {
+				error_log( '[SEO_KISS] Request to Google Custom Search API failed: ' . $response->get_error_message() );
+				return false;
+			}
+
+			$body = wp_remote_retrieve_body( $response );
+			$data = json_decode( $body, true );
+
+			// Iterate through the search results to find the ranking of the user's website
+			foreach ($data['items'] as $item) {
+				if (strpos($item['link'], $user_website) !== false) {
+					// Found the user's website in the search results
+					return array('rank' => $rank, 'item' => $item, 'top_competitors' => $top_competitors);
+				}
+
+				// Add the website to the top competitors if it's not already in the array and there are less than 3 competitors
+				$website = parse_url($item['link'], PHP_URL_HOST);
+				if (!in_array($website, $top_competitors) && count($top_competitors) < 3) {;
+					array_push( $top_competitors, [
+						'name' => $website,
+						'url' => $item['link'],
+					]);
+				}
+
+				$rank++;
+			}
+		}
+
+		// User's website not found in the search results
+		return array('rank' => null, 'message' => 'Website not found in search results.', 'top_competitors' => $top_competitors);
+	}
+
 	function build_excerpt( $post, $excerpt = "" ) {
 		if ( is_category() ) {
 			$excerpt = category_description();
@@ -372,18 +437,61 @@ class Meow_SeoKissCore
 	}
 
 	function get_images_from_content( $content ) {
+		$dom = new DOMDocument;
+		$loadHTML = @$dom->loadHTML($content);
+
+		if (!$loadHTML) {
+			throw new Exception('Failed to load HTML content');
+		}
+
 		$images = array();
 
-		if ( preg_match_all( '/<img[^>]+>/i', $content, $matches ) ) {
-			foreach ( $matches[0] as $image ) {
-				if ( preg_match( '/src="([^"]+)"/i', $image, $src ) ) {
-					$images[] = array(
-						'src' => preg_replace('~-[0-9]+x[0-9]+.~', '.', $src[ 1 ] ),
-						'alt' => preg_match( '/alt="([^"]+)"/i', $image, $alt ) ? $alt[ 1 ] : '',
-					);
+		$images_html = array();
+		foreach ( $dom->getElementsByTagName( 'img' ) as $img ) {
+			$src = $img->getAttribute( 'src' );
+			$alt = $img->getAttribute( 'alt' );
+
+			if ( $src && filter_var( $src, FILTER_VALIDATE_URL ) ) {
+				$images_html[] = array(
+					'src' => preg_replace( '~-[0-9]+x[0-9]+.~', '.', $src ),
+					'alt' => $alt ? $alt : '',
+				);
+			}
+		}
+
+		$images_shortcode = array();
+		$pattern = get_shortcode_regex();
+		preg_match_all( '/'. $pattern .'/s', $content, $matches );
+		if ( !empty( $matches[2] ) ) {
+			foreach ( $matches[2] as $key => $shortcode ) {
+				if ( $shortcode == 'gallery' || $shortcode == 'meow-gallery' ) {
+					$atts = shortcode_parse_atts( $matches[3][$key] );
+					if (isset($atts['ids'])) {
+						$ids = explode( ',', $atts['ids'] );
+						foreach ( $ids as $id ) {
+							if (is_numeric($id)) {
+								$src = wp_get_attachment_url( $id );
+								$alt = get_post_meta( $id, '_wp_attachment_image_alt', true );
+								if ($src && filter_var($src, FILTER_VALIDATE_URL)) {
+
+									if( in_array( $src, array_column( $images_shortcode, 'src' ) ) ) {
+										continue;
+									}
+
+									$images_shortcode[] = array(
+										'src' => $src,
+										'alt' => $alt ? $alt : '',
+									);
+								}
+							}
+						}
+					}
 				}
 			}
 		}
+
+		$images = array_merge( $images_html, $images_shortcode );
+
 		return $images;
 	}
 
@@ -412,22 +520,34 @@ class Meow_SeoKissCore
 
 	function check_images_alt_text( $content ) {
 		$images = $this->get_images_from_content( $content );
+		if ( !is_array( $images ) ) {
+			return array();
+		}
+
 		$missing_alt_text = array();
+		$image_meta_data = $this->get_all_image_meta_data($images);
 
 		foreach ( $images as $image ) {
 			if ( empty( $image[ 'alt' ] ) ) {
-
 				$attachment_id = attachment_url_to_postid( $image[ 'src' ] );
-				if ( !empty( get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) ) ) {
-					error_log( sprintf( "[SEO_KISS] Warning : Image (post ID : %s) already has an alt text in media library, but does not have one in the post content.", $attachment_id ) );
-					continue;
+				$meta_alt_text = $image_meta_data[$attachment_id];
+				if ( !empty( $meta_alt_text ) ) {
+					error_log( sprintf( "[SEO_KISS] Image (src : %s) has alt text : %s", $image[ 'src' ], $meta_alt_text ) );
 				}
-
 				$missing_alt_text[] = $image[ 'src' ];
 			}
 		}
 
 		return $missing_alt_text;
+	}
+
+	function get_all_image_meta_data($images) {
+		$meta_data = array();
+		foreach ($images as $image) {
+			$attachment_id = attachment_url_to_postid( $image[ 'src' ] );
+			$meta_data[$attachment_id] = get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+		}
+		return $meta_data;
 	}
 
 
@@ -506,15 +626,14 @@ class Meow_SeoKissCore
 				case 'images_missing_alt_text':
 
 					if( !$update_post ) {
-
-						$images_no_alt_text = $this->check_images_alt_text( $post->post_content );
-						$images = $this->get_images_from_content_with_above_paragraph( $images_no_alt_text, $post->post_content );
-						
-						error_log( '[SEO_KISS_MAGIC_FIX] Images : ' . print_r( $images, true ) );
-						error_log( '[SEO_KISS_MAGIC_FIX] Images missing alt text : ' . print_r( $images_no_alt_text, true ) );
+						$images = $this->check_images_alt_text( $post->post_content );
 					}
 					
-					$magic_fixes['images_missing_alt_text'] =  $update_post ? $magic_fix_module->magic_fix_images_missing_alt_text_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_images_missing_alt_text( $images, $images_no_alt_text );
+					$magic_fixes['images_missing_alt_text'] =  $update_post ?
+						$magic_fix_module->magic_fix_images_missing_alt_text_post_update( $error[ 'value' ] )
+					:
+						$magic_fix_module->magic_fix_images_missing_alt_text( $images );
+
 					break;
 				case 'links_missing':
 					$magic_fixes['links_missing'] = $update_post ? $magic_fix_module->magic_fix_links_missing_update_post( $error[ 'value' ] ) : $magic_fix_module->magic_fix_links_missing(  );
@@ -552,7 +671,10 @@ class Meow_SeoKissCore
 		$options = $this->get_all_options();
 		
 		$options['seo_kiss_posts_types'] = $this->make_post_type_list( $this->get_post_types() );
-		$options['seo_kiss_language'] = $this->get_language_name( get_locale() ) ?? 'English';
+
+		if ( $options['seo_kiss_language'] == 'auto' || empty( $options['seo_kiss_language'] ) ) {
+			$options['seo_kiss_language'] = $this->get_language_name( get_locale() ) ?? 'English';
+		}
 
 		$this->update_options( $options );
 	}
@@ -571,6 +693,13 @@ class Meow_SeoKissCore
 			'seo_kiss_language' => $this->get_language_name( get_locale() ) ?? 'English',
 			'seo_kiss_disallow_gpt_bot' => false,
 
+			//RANKING
+			'seo_kiss_google_ranking' => false,
+			'seo_kiss_google_api_key' => '',
+			'seo_kiss_google_programmable_search_engine' => '',
+			'seo_kiss_google_interval_hours' => 24,
+			'seo_kiss_google_search_depth' => 3,
+			'seo_kiss_google_track_points' => 60,
 
 			//AI PARAMETERS
 			'seo_kiss_ai_magic_fix' => false,

@@ -221,80 +221,80 @@ class Meow_Modules_SeoKiss_Magic_Fix
 		}
 	}
 
-	function magic_fix_images_missing_alt_text( $images, $images_no_alt_text ) {
+	function magic_fix_images_missing_alt_text( $images ) {
 		try{
 
-			$new_alt_texts = [];
-			$not_found_count = 0;
+			$missing_images = [];
 
-			if ( empty( $images_no_alt_text ) ) {
+			if ( empty( $images ) ) {
 				return [ 'solution' => '❌ No images with missing alt text were found.' , 'value' => '' ];
 			}
 
+			global $mfrh_rest;
 			foreach ( $images as $index => $image ) {
-				if ( in_array( $image[ 'src' ], $images_no_alt_text ) ) {
-					$attachment_id = attachment_url_to_postid( $image[ 'src' ] );
+				$attachment_id = attachment_url_to_postid( $image );
 
-					if ( $attachment_id == 0 ) {
-						// $new_alt_texts[ 'Media Not Found ' . $not_found_count ] = '❌ The image was not found.';
-						// $not_found_count++;
-						continue;
-					}
-
-					// Verify that the image doesn't already have an alt text.
-					if ( !empty( get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) ) ) {
-						// $new_alt_texts[ 'Media ID ' . $attachment_id ] = '❌ The image already has an alt text in media library.';
-						continue;
-					}
-
-					// $new_alt_text = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'magic_fix_images_missing_alt_text', $image[ 'text' ] );
-					// $new_alt_text = trim( strip_tags( $new_alt_text ) );
-					// $new_alt_text = html_entity_decode( $new_alt_text );
-					// $new_alt_text = str_replace( '"' , '', $new_alt_text);
-
-					$new_alt_texts[ $index ][ 'media_id' ] = $attachment_id;
-					$new_alt_texts[ $index ][ 'img_src' ] = $image[ 'src' ];
+				if ( $attachment_id == 0 ) {
+					// $new_alt_texts[ 'Media Not Found ' . $not_found_count ] = '❌ The image was not found.';
+					// $not_found_count++;
+					continue;
 				}
+
+				// Verify that the image doesn't already have an alt text.
+				$alt_attchment = get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+				if ( !empty( $alt_attchment ) ) {
+					$missing_images[ $index ][ 'attachment_alt' ] = $alt_attchment;
+				}
+
+				if ( !empty( $mfrh_rest ) ) {
+					$response = $mfrh_rest->rest_ai_suggest( [
+						'mediaId' => $attachment_id,
+						'type' => 'alternative text',
+					] );
+
+					if ( is_wp_error( $response ) ) {
+						error_log( $response->get_error_message() );
+						continue;
+					}
+
+					$data = $response->get_data();
+					if ( $data[ 'success' ] == false ) {
+						continue;
+					}
+
+					$new_alt = $data[ 'data' ];
+					$missing_images[ $index ][ 'mfrh_alt' ] = $new_alt;
+				}
+
+				$missing_images[ $index ][ 'media_id' ] = $attachment_id;
+				$missing_images[ $index ][ 'img_src' ] = $image;
 			}
 
-			return [ 'solution' => 'Missing Alt Text:' , 'value' => $new_alt_texts ];
+			return [ 'solution' => 'Missing Alt Text:' , 'value' => $missing_images ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
 		}
 	}
 
-	function magic_fix_images_missing_alt_text_post_update( $new_alt_texts ) {
-		return;
+	function magic_fix_images_missing_alt_text_post_update( $images ) {
 		try{
-			$not_found_count = 0;
+			$new_alt_texts = [];
 
-			if ( empty( $new_alt_texts ) ) {
+			if ( empty( $images ) ) {
 				return [ 'solution' => '❌ No images with missing alt text were found.' , 'value' => '' ];
 			}
 
-			foreach ( $new_alt_texts as $image_src => $new_alt_text ) {
-				if ( strpos( $image_src, 'Media Not Found' ) !== false ) {
-					$not_found_count++;
+			foreach ( $images as $image ) {
+				if ( array_key_exists( 'is_cancelled', $image ) && $image[ 'is_cancelled' ] ) {
 					continue;
 				}
 
-				// remove 'Media ID" string from the key.
-				$attachment_id = str_replace( 'Media ID ', '', $image_src );
-				
+				$new_alt = $image[ 'mfrh_alt' ];
 
-				if ( $attachment_id == 0 ) {
-					$not_found_count++;
-					continue;
-				}
+				update_post_meta( $image[ 'media_id' ], '_wp_attachment_image_alt', $new_alt );
+				$new_alt_texts[ $image[ 'media_id' ] ] = $new_alt;
 
-				// Verify that the image doesn't already have an alt text.
-				if ( !empty( get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) ) ) {
-					continue;
-				}
-
-				// Update the image's alt text.
-				update_post_meta( $attachment_id, '_wp_attachment_image_alt', $new_alt_text );
 			}
 
 			return [ 'solution' => 'Alt Text was updated:' , 'value' => $new_alt_texts ];

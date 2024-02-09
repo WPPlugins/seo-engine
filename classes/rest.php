@@ -27,7 +27,7 @@ class Meow_SeoKissRest
 				'callback' => array( $this, 'rest_settings_list' ),
 			) );
 			register_rest_route( $this->namespace, '/settings/reset', array(
-				'methods' => 'POST',
+				'methods' => 'GET',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_settings_reset' ),
 			) );
@@ -62,6 +62,24 @@ class Meow_SeoKissRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_get_ai_keywords' )
 			) );
+
+			// Google Ranking
+			register_rest_route( $this->namespace, '/fetch_searches', array(
+				'methods' => 'GET',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_fetch_searches' )
+			) );
+			register_rest_route( $this->namespace, '/save_search', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_save_search' )
+			) );
+			register_rest_route( $this->namespace, '/delete_search', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_delete_search' )
+			) );
+
 			
 
 
@@ -284,6 +302,138 @@ class Meow_SeoKissRest
 		}
 		else {
 			delete_post_meta( $post_id, $meta_key, $meta_value );
+		}
+	}
+
+
+
+	function rest_fetch_searches(  ) {
+		$searches = get_option( 'seo_kiss_searches', [] );
+		$interval = get_option( 'seo_kiss_options', null )[ 'seo_kiss_google_interval_hours' ] ?? 24;
+		$track_points = (int)get_option( 'seo_kiss_options', null )[ 'seo_kiss_google_track_points' ] ?? 60;
+
+
+		foreach ( $searches as $key => $search ) {
+			if ( strtotime( $search['updated_at'] ) > strtotime( '-' . $interval . ' hours' )
+			&& $search['rank'] !== null // when search is created, rank is null
+			&& $search['force_update'] !== true // if force update is true, we will update the rank
+			) {
+				continue;
+			}
+
+			$result = $this->core->google_custom_search( $search );
+			if ( $result === false ) {
+				continue;
+			}
+			
+			$date = date('Y-m-d H:i:s');
+
+			$searches[ $key ]['force_update'] = false;
+
+			$searches[ $key ]['last_ranks'][] = [
+				'rank' => $search['rank'] ?? $result['rank'], // if rank is null, it means the search is created
+				'timestamp' => $date,
+			];
+			$searches[ $key ]['last_ranks'] = array_slice($searches[ $key ]['last_ranks'], -$track_points);
+			$searches[ $key ]['rank'] = $result['rank'];
+			
+			$searches[ $key ]['updated_at'] = $date;
+			$searches[ $key ]['message'] = $result['message'];
+
+			$searches[ $key ]['top_competitors'] = $result['top_competitors'];
+		}
+
+		update_option( 'seo_kiss_searches', $searches );
+		
+		return new WP_REST_Response([
+			'success' => true,
+			'message' => 'OK',
+			'data' => $searches,
+		], 200 );
+	}
+
+	function rest_delete_search( $request ) {
+		try {
+
+		$params = $request->get_json_params();
+
+		$searches = get_option( 'seo_kiss_searches', [] );
+
+		unset( $searches[ $params['id'] ] );
+
+		update_option( 'seo_kiss_searches', $searches );
+
+		return new WP_REST_Response([
+			'success' => true,
+			'message' => 'OK',
+			'data' => $searches,
+		], 200 );
+
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	}
+
+	function rest_save_search( $request ) {
+		try {
+
+		$params = $request->get_json_params();
+		$searches = get_option( 'seo_kiss_searches', [] );
+
+		if ( $params['force_update'] ){
+
+			$searches[ $params['id'] ]['force_update'] = true;
+
+			update_option( 'seo_kiss_searches', $searches );
+
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK - Force Update',
+				'data' => $searches[ $params['id'] ],
+			], 200 );
+		}
+
+		if ( $params['id'] == '' ){
+			$params['id'] = uniqid();
+		}
+		
+
+		if ( $params['use_wordpress'] ){
+			$locale = get_locale();
+
+			$params['cr__country'] = substr($locale, 3, 2);
+			$params['hl__interface_language'] = substr($locale, 0, 2);
+			$params['gl__geolocation'] = 'country' . substr($locale, 3, 2);
+		}
+
+		$searches[ $params['id'] ] = [
+			...$params,
+			'created_at' => date('Y-m-d H:i:s'),
+			'updated_at' => date('Y-m-d H:i:s'),
+			'rank' => null,
+			'last_ranks' => [],
+		];
+
+		update_option( 'seo_kiss_searches', $searches );
+
+		return new WP_REST_Response([
+			'success' => true,
+			'message' => 'OK - Save New Search',
+			'data' => $searches[ $params['id'] ],
+		], 200 );
+
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
 		}
 	}
 
