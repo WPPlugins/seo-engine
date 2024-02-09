@@ -47,6 +47,23 @@ class Meow_SeoKissRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_update_skip_option' )
 			) );
+
+			// AI Engine
+			register_rest_route( $this->namespace, '/ai_suggestion', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_ai_suggest' )
+			) );
+			register_rest_route( $this->namespace, '/ai_web_scraping', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_ai_web_scraping' )
+			) );
+			register_rest_route( $this->namespace, '/ai_quick_fix', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_ai_quick_fix' )
+			) );
 		}
 		catch (Exception $e) {
 			var_dump($e);
@@ -212,5 +229,116 @@ class Meow_SeoKissRest
 	function createValidationResult( $result = true, $message = null) {
 		$message = $message ? $message : __( 'OK', 'seo-kiss' );
 		return ['result' => $result, 'message' => $message];
+	}
+
+
+	function rest_ai_suggest( $request ) {
+		try {
+
+			$params = $request->get_json_params();
+			$post = get_post( $params[ 'id' ] );
+	
+			if ( !$post ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Post not found.',
+				], 404 );
+			}
+			
+			$ai_suggestion = $this->core->prompt_ai_for_field( $post, $params[ 'field' ] );
+	
+			if (empty($ai_suggestion) || is_null($ai_suggestion)) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'AI suggestion is invalid.',
+				], 400 );
+			}
+	
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => str_replace('"', '', $ai_suggestion),
+			], 200 );
+	
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	}
+
+	function rest_ai_quick_fix( $request ){
+		try{
+			$params = $request->get_json_params();
+			$post = get_post( $params[ 'id' ] );
+	
+			if ( !$post ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Post not found.',
+				], 404 );
+			}
+
+			$fix_result = $this->core->quick_fix( $post, $params[ 'codes' ] );
+
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => [
+					'id_received' => $params[ 'id' ],
+					'codes_received' => $params[ 'codes' ],
+				]
+			], 200 );
+
+		}
+		catch( Exception $e)
+		{
+			error_log($e->getMessage());
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	}
+
+	function rest_ai_web_scraping( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$search = $params[ 'search' ];
+			$search = str_replace( ' ', '+', $search );
+			
+			$ai_suggestion = $this->core->scrap_bing_request( $search );
+
+			preg_match('/title: (.+?), excerpt: (.+?), slug: (.+)/', $ai_suggestion, $matches);
+
+	
+			if (empty($matches) || is_null($matches)) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'AI suggestion is invalid.',
+				], 400 );
+			}
+	
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => [
+					'title' => str_replace('"', '', $matches[1]),
+					'excerpt' => str_replace('"', '', $matches[2]),
+					'slug' => str_replace('"', '', $matches[3]),
+				]
+			], 200 );
+	
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
 	}
 }

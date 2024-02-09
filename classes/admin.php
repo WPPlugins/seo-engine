@@ -67,9 +67,18 @@ class Meow_SeoKissAdmin extends MeowCommon_Admin {
 
 	function list_options() {
 		return array(
+			//POST TYPEX
 			'seo_kiss_default_post_type' => 'post',
 			'seo_kiss_posts_limit' => 10,
 			'seo_kiss_select_post_types' => ['post', 'page'],
+
+			//PREFERENCES
+			'seo_kiss_readability_treshold' => 50,
+
+			//AI PARAMETERS
+			'seo_kiss_ai_quick_fix' => false,
+			'seo_kiss_ai_magic_wand' => false,
+			'seo_kiss_ai_web_scraping' => false,
 		);
 	}
 
