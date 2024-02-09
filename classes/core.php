@@ -66,10 +66,11 @@ class Meow_SeoKissCore
 			return [ 'status' => 'error', 'message' => 'Title is required.' ];
 		}
 
-		// Title for SEO should be between 10 and 60 chars.
+		// Title for SEO should be between 10 and 70 chars.
 		$seo_title = $this->build_title( $post );
-		if ( strlen( $seo_title ) < 10 || strlen( $seo_title ) > 60 ) {
-			return [ 'status' => 'error', 'message' => 'Title (for SEO) should be between 10 and 60 characters.' ];
+		$seo_title_length = strlen( $seo_title );
+		if ( $seo_title_length < 10 || $seo_title_length > 80 ) {
+			return [ 'status' => 'error', 'message' => 'Title (for SEO) should be between 10 and 70 characters (80 max).' ];
 		}
 
 		// Title for SEO should exist and be between 10 and 60 chars.
@@ -80,18 +81,27 @@ class Meow_SeoKissCore
 				'message' => 'Description (for SEO) is missing.'
 			];
 		}
-		if ( strlen( $seo_excerpt ) < 10 || strlen( $seo_excerpt ) > 120 ) {
+		if ( strlen( $seo_excerpt ) < 10 || strlen( $seo_excerpt ) > 180 ) {
 			return [ 
 				'status' => 'warning',
-				'message' => 'Description (for SEO) should be between 10 and 120 characters.'
+				'message' => 'Description (for SEO) should be between 10 and 160 characters (180 max).'
 			];
 		}
 
-		// Slug must be less than 16 characters.
-		if ( strlen( $post->post_name ) > 24 ) {
+		// Slug must be less than 64 characters.
+		if ( strlen( $post->post_name ) > 64 ) {
 			return [ 
 				'status' => 'warning',
-				'message' => 'Slug should be less than 24 characters.'
+				'message' => 'Slug should be absolutely less than 64 characters.'
+			];
+		}
+
+		// Slug must be less than 6 words.
+		$words = explode( '-', $post->post_name );
+		if ( count( $words ) > 6 ) {
+			return [ 
+				'status' => 'warning',
+				'message' => 'Slug should be less than 5 words (6 max).'
 			];
 		}
 
@@ -130,6 +140,7 @@ class Meow_SeoKissCore
 			$seo_excerpt = get_post_meta( $post->ID, $this->meta_key_seo_excerpt, true );
 			$excerpt = !empty( $seo_excerpt ) ? $seo_excerpt : get_the_excerpt( $post->ID );
 		}
+		$excerpt = html_entity_decode( $excerpt );
 		return $excerpt;
 	}
 
@@ -161,6 +172,7 @@ class Meow_SeoKissCore
 		}
 		$title = trim( strip_tags( $title ) );
 		$title = trim( $title ) . " | " . trim( get_bloginfo( 'name' ) );
+		$title = html_entity_decode( $title );
 		return $title;
 	}
 

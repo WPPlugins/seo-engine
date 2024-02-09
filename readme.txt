@@ -4,7 +4,7 @@ Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 4.9
 Tested up to: 6.2
-Stable tag: 0.0.6
+Stable tag: 0.0.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -55,7 +55,7 @@ Nothing yet.
 
 == Changelog ==
 
-= 0.0.6 (2023/04/06) =
+= 0.0.7 (2023/04/06) =
 * Update: Improved UI.
 * Fix: Handle better the tags, categories, blog page, etc.
 
