@@ -521,11 +521,11 @@ class Meow_SeoKissCore
 			'seo_kiss_readability_treshold' => 50,
 			//get_locale to full language name
 			'seo_kiss_language' => $this->get_language_name( get_locale() ) ?? 'English',
-			'seo_kiss_meta_cleaner' => false,
 
 
 			//AI PARAMETERS
 			'seo_kiss_ai_magic_fix' => false,
+			'seo_kiss_ai_auto_correct' => false,
 			'seo_kiss_select_magic_fix' => [
 
 				//Ignored until pro
@@ -649,32 +649,6 @@ class Meow_SeoKissCore
 			return null;
 		}
 	}
-
-	function get_post_meta_tags( $post ) {
-		global $wpdb;
-		$meta_tags = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $wpdb->postmeta WHERE `meta_key` LIKE %s AND `post_id` = %d", '%seo%', $post->ID ) );
-
-		return $meta_tags;
-	}
-
-	function update_post_meta_tags( $post, $meta_tags ) {
-		global $wpdb;
-
-		foreach( $meta_tags as $meta_tag ) {
-
-			if ( $meta_tag[ 'modified' ] ) {
-				if ( $meta_tag[ 'meta_value' ] == '' ) {
-					$wpdb->delete( $wpdb->postmeta, array( 'meta_id' => $meta_tag['meta_id'] ) );
-				}
-				else {
-					$wpdb->update( $wpdb->postmeta, array( 'meta_value' => $meta_tag['meta_value'] ), array( 'meta_id' => $meta_tag['meta_id'] ) );
-				}
-			}
-		}
-
-		return $meta_tags;
-	}
-
 
 
 	// #endregion

@@ -23,7 +23,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			// UNTIL PRO : just change the date to now.
 			$new_date = date( 'Y-m-d H:i:s' );
 
-			return [ 'solution' => 'The post\'s data was changed.' , 'value' => $new_date ];
+			return [ 'solution' => 'The new post\'s date:' , 'value' => $new_date ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -49,7 +49,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			// Update the post.
 			wp_update_post( $this->post );
 
-			return [ 'solution' => 'The post\'s data was changed.' , 'value' => $new_date ];
+			return [ 'solution' => 'The post\'s date was changed.' , 'value' => $new_date ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -61,7 +61,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			$new_title = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'title' );
 			$new_title = str_replace( '"' , '', $new_title);
 	
-			return [ 'solution' => 'New Title.' , 'value' => $new_title ];
+			return [ 'solution' => 'New Title:' , 'value' => $new_title ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -89,7 +89,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			$new_title = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'seo_title' );
 			$new_title = str_replace( '"' , '', $new_title);
 	
-			return [ 'solution' => 'New SEO Title.' , 'value' => $new_title ];
+			return [ 'solution' => 'New SEO Title:' , 'value' => $new_title ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -114,7 +114,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			$new_excerpt = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'excerpt' );
 			$new_excerpt = str_replace( '"' , '', $new_excerpt);
 	
-			return [ 'solution' => 'New Excerpt.' , 'value' => $new_excerpt ];
+			return [ 'solution' => 'New Excerpt:' , 'value' => $new_excerpt ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -142,7 +142,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			$new_excerpt = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'seo_excerpt' );
 			$new_excerpt = str_replace( '"' , '', $new_excerpt);
 	
-			return [ 'solution' => 'New SEO Excerpt.' , 'value' => $new_excerpt ];
+			return [ 'solution' => 'New SEO Excerpt:' , 'value' => $new_excerpt ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -166,7 +166,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			$new_slug = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'slug' );
 			$new_slug = str_replace( '"' , '', $new_slug);
 	
-			return [ 'solution' => 'New Slug.' , 'value' => $new_slug ];
+			return [ 'solution' => 'New Slug:' , 'value' => $new_slug ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -197,7 +197,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			$new_paragraphe = sprintf( "<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->", $new_paragraphe );
 
 	
-			return [ 'solution' => 'A new paragraphe was added.' , 'value' => $new_paragraphe ];
+			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -214,7 +214,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			// Update the post.
 			wp_update_post( $this->post );
 	
-			return [ 'solution' => 'A new paragraphe was added.' , 'value' => $new_paragraphe ];
+			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	
@@ -256,7 +256,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 				}
 			}
 
-			return [ 'solution' => 'The Alt Text.' , 'value' => $new_alt_texts ];
+			return [ 'solution' => 'The Alt Text:' , 'value' => $new_alt_texts ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -295,7 +295,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 				update_post_meta( $attachment_id, '_wp_attachment_image_alt', $new_alt_text );
 			}
 
-			return [ 'solution' => 'The Alt Text was updated.' , 'value' => $new_alt_texts ];
+			return [ 'solution' => 'The Alt Text was updated:' , 'value' => $new_alt_texts ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -311,7 +311,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			$new_paragraphe = sprintf( "<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->", $new_paragraphe );
 
 
-			return [ 'solution' => 'A new paragraphe was added.' , 'value' => $new_paragraphe ];
+			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -327,7 +327,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 			// Update the post.
 			wp_update_post( $this->post );
 
-			return [ 'solution' => 'A new paragraphe was added.' , 'value' => $new_paragraphe ];
+			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	

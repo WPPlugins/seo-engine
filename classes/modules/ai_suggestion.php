@@ -8,23 +8,29 @@ class Meow_Modules_SeoKiss_Ai_Suggestion
 		$originalContent = $customContent?? Meow_Modules_SeoKiss_Ai_Suggestion::get_post_sample_context( $post );
 		$prompt = "";
 		$max_tokens = $max_tokens;
+		$expected_size = 0;
 
 		switch ($field){
 			//EDIT FIELDS
 			case 'title':
 				$prompt = sprintf( "Given the original title: \"%s\" and a sample from the post content : \"%s\", formulate a new, captivating, SEO-optimized title.", $post->post_title, $originalContent );
+				$expected_size = 80;
 				break;
 			case 'excerpt':
-				$prompt = sprintf( "Given the original excerpt: \"%s\" and a sample from the post content : \"%s\", write a concise, engaging and SEO-friendly excerpt.", $post->post_excerpt, $originalContent );
+				$prompt = sprintf( "Given the original excerpt: \"%s\" and a sample from the post content : \"%s\", write a concise (2 sentences), engaging and SEO-friendly excerpt.", $post->post_excerpt, $originalContent );
+				$expected_size = 200;
 				break;
 			case 'seo_title':
 				$prompt = sprintf( "For the website \"%s\". Given the original SEO title: \"%s\" and a sample from the post content : \"%s\", create a new, SEO-optimized title that will attract more clicks. The format should be \"<short_title_keywords> | <site name>\". Ideally between 40 and 50 characters. It should be absolutely CONCISE and LESS than 70 characters.", get_bloginfo( 'name' ), get_post_meta( $post->ID, $meta_key_seo_title, true ), $originalContent );
+				$expected_size = 60;
 				break;
 			case 'seo_excerpt':
 				$prompt = sprintf( "For the website \"%s\". Given the original SEO excerpt: \"%s\" and a sample from the post content : \"%s\", write a new, SEO-friendly excerpt that will entice readers to click. The most important keywords should be at the beginning of the excerpt. Ideally between 80 and 100 characters. It should be absolutely CONCISE and LESS than 120 characters.", get_bloginfo( 'name' ), get_post_meta( $post->ID, $meta_key_seo_excerpt, true ) , $originalContent );
+				$expected_size = 100;
 				break;
 			case 'slug':
 				$prompt = sprintf( "Given the original slug: \"%s\" and a sample from the post content : \"%s\". Create a new, SEO-friendly 4 words slug that is less than 64 chars in the format <keyword_1>-<keyword_2>-<keyword_3>-<keyword_4>", $post->post_name, $originalContent );
+				$expected_size = 60;
 				break;
 			
 			//MAGIC FIXES
@@ -43,7 +49,6 @@ class Meow_Modules_SeoKiss_Ai_Suggestion
 		}
 
 		$prompt = sprintf( '%s (Respond in "%s")', $prompt, $language );
-		error_log( $prompt );
 
 		global $mwai;
 		if (is_null( $mwai ) || !isset( $mwai ) ) {
@@ -52,7 +57,24 @@ class Meow_Modules_SeoKiss_Ai_Suggestion
 		}
 
 		$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'max_tokens' => $max_tokens] );
+		$ai_suggestion = Meow_Modules_SeoKiss_Ai_Suggestion::verify_ai_suggestion( $ai_suggestion, $expected_size, $language );
 
+		return $ai_suggestion;
+	}
+
+	public static function verify_ai_suggestion( $ai_suggestion, $expected_size, $language ) {
+
+		$is_auto_correct_enabled = get_option( 'seo_kiss_options', null )[ 'seo_kiss_ai_auto_correct' ] ?? false;
+
+		if ( strlen( $ai_suggestion ) > $expected_size && $expected_size > 0 && $is_auto_correct_enabled) {
+			error_log( "[AI Suggestion] AI Suggestion too long." );
+
+			$prompt = sprintf('In %s, simplistically paraphrase the following "%s" (currently a %d characters string) into a string with less than %d characters, and ensure that its essential concepts and format are retained. Only the reduced form is required. Shortened string is: ', $language, $ai_suggestion, strlen($ai_suggestion), $expected_size);
+			
+			global $mwai;
+			$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'max_tokens' => 150] );
+		}
+		
 		return $ai_suggestion;
 	}
 

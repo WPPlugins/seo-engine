@@ -10,7 +10,6 @@ class Meow_SeoKissRest
 			return;
 		} 
 		$this->core = $core;
-		$this->admin = $admin;
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
 	}
 
@@ -52,16 +51,6 @@ class Meow_SeoKissRest
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_update_skip_option' )
-			) );
-			register_rest_route( $this->namespace, '/meta_tags', array(
-				'methods' => 'POST',
-				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_meta_tags' ),
-			) );
-			register_rest_route( $this->namespace, '/update_meta', array(
-				'methods' => 'POST',
-				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_update_meta' )
 			) );
 
 			// AI Engine
@@ -410,72 +399,6 @@ class Meow_SeoKissRest
 					'title' => str_replace('"', '', $matches[1]),
 					'excerpt' => str_replace('"', '', $matches[2]),
 					'slug' => str_replace('"', '', $matches[3]),
-				]
-			], 200 );
-	
-		}
-		catch( Exception $e)
-		{
-			return new WP_REST_Response([
-				'success' => false,
-				'message' => $e->getMessage(),
-			], 500 );
-		}
-	}
-
-	function rest_meta_tags( $request ){
-		try{
-			$params = $request->get_json_params();
-			$post = get_post( $params[ 'id' ] );
-	
-			if ( !$post ) {
-				return new WP_REST_Response([
-					'success' => false,
-					'message' => 'Post not found.',
-				], 404 );
-			}
-	
-			$meta_tags = $this->core->get_post_meta_tags( $post );
-	
-			return new WP_REST_Response([
-				'success' => true,
-				'message' => 'OK',
-				'data' => [
-					'id_received' => $params[ 'id' ],
-					'meta_tags' => $meta_tags,
-				]
-			], 200 );
-	
-		}
-		catch( Exception $e)
-		{
-			return new WP_REST_Response([
-				'success' => false,
-				'message' => $e->getMessage(),
-			], 500 );
-		}
-	}
-
-	function rest_update_meta( $request ){
-		try{
-			$params = $request->get_json_params();
-			$post = get_post( $params[ 'id' ] );
-	
-			if ( !$post ) {
-				return new WP_REST_Response([
-					'success' => false,
-					'message' => 'Post not found.',
-				], 404 );
-			}
-	
-			$meta_tags = $this->core->update_post_meta_tags( $post, $params[ 'tags' ] );
-	
-			return new WP_REST_Response([
-				'success' => true,
-				'message' => 'OK',
-				'data' => [
-					'id_received' => $params[ 'id' ],
-					'meta_tags' => $meta_tags,
 				]
 			], 200 );
 	
