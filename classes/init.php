@@ -24,6 +24,9 @@ spl_autoload_register(function ( $class ) {
     $necessary = false;
     $file = SEOKISS_PATH . '/premium/' . str_replace( 'meowpro_seokiss', '', strtolower( $class ) ) . '.php';
   }
+  else if ( strpos( $class, 'Meow_Modules' ) !== false ) {
+    $file = SEOKISS_PATH . '/classes/modules/' . str_replace( 'meow_modules_seokiss_', '', strtolower( $class ) ) . '.php';
+  }
   if ( $file ) {
     if ( !$necessary && !file_exists( $file ) ) {
       return;
@@ -34,6 +37,7 @@ spl_autoload_register(function ( $class ) {
 
 //require_once( SEOKISS_PATH . '/classes/api.php');
 require_once( SEOKISS_PATH . '/common/helpers.php');
+
 
 global $SeoKissCore;
 $SeoKissCore = new Meow_SeoKissCore();

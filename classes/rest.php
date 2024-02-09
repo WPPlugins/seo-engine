@@ -17,16 +17,22 @@ class Meow_SeoKissRest
 	function rest_api_init() {
 		try {
 			// SETTINGS
-			register_rest_route( $this->namespace, '/update_option', array(
+			register_rest_route( $this->namespace, '/settings/update', array(
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_update_option' )
+				'callback' => array( $this, 'rest_settings_update' )
 			) );
-			register_rest_route( $this->namespace, '/all_settings', array(
+			register_rest_route( $this->namespace, '/settings/list', array(
 				'methods' => 'GET',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_all_settings' ),
+				'callback' => array( $this, 'rest_settings_list' ),
 			) );
+			register_rest_route( $this->namespace, '/settings/reset', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_settings_reset' ),
+			) );
+
 			register_rest_route( $this->namespace, '/post_types', array(
 				'methods' => 'GET',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
@@ -47,6 +53,16 @@ class Meow_SeoKissRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_update_skip_option' )
 			) );
+			register_rest_route( $this->namespace, '/meta_tags', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_meta_tags' ),
+			) );
+			register_rest_route( $this->namespace, '/update_meta', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_update_meta' )
+			) );
 
 			// AI Engine
 			register_rest_route( $this->namespace, '/ai_suggestion', array(
@@ -59,10 +75,15 @@ class Meow_SeoKissRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_ai_web_scraping' )
 			) );
-			register_rest_route( $this->namespace, '/ai_quick_fix', array(
+			register_rest_route( $this->namespace, '/ai_magic_fix', array(
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_ai_quick_fix' )
+				'callback' => array( $this, 'rest_ai_magic_fix' )
+			) );
+			register_rest_route( $this->namespace, '/ai_magic_fix_update_post', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_ai_magic_fix_update_post' )
 			) );
 		}
 		catch (Exception $e) {
@@ -70,41 +91,60 @@ class Meow_SeoKissRest
 		}
 	}
 
-	function rest_all_settings() {
+	//#region Update Options
+
+	function rest_settings_list() {
 		return new WP_REST_Response( [
 			'success' => true,
-			'data' => $this->admin->get_all_options()
+			'options' => $this->core->get_all_options()
 		], 200 );
 	}
 
-	function rest_update_option( $request ) {
-		$params = $request->get_json_params();
+	function rest_settings_update( $request ) {
 		try {
-			$name = $params['name'];
-			if ( $name !== $this->admin->get_plugin_option_name() ) {
-				return new WP_REST_Response([ 'success' => false, 'message' => 'This option does not exist.' ], 200 );
-			}
-			$value = $params['value'];
-			$success = update_option( $name, $value );
-			if ( $success ) {
-				$res = $this->validate_updated_option( $name );
-				$result = $res['result'];
-				$message = $res['message'];
-				return new WP_REST_Response([
-					'success' => $result,
-					'message' => $message,
-					'data' => $this->admin->get_all_options(),
-				], 200 );
-			}
-			return new WP_REST_Response([ 'success' => false, 'message' => "Could not update option." ], 200 );
+			$params = $request->get_json_params();
+			$value = $params['options'];
+			$options = $this->core->update_options( $value );
+			$success = !!$options;
+			$message = __( $success ? 'OK' : "Could not update options.", 'seo-kiss' );
+			return new WP_REST_Response([ 'success' => $success, 'message' => $message, 'options' => $options ], 200 );
 		}
-		catch (Exception $e) {
-			return new WP_REST_Response([
-				'success' => false,
-				'message' => $e->getMessage(),
-			], 500 );
+		catch ( Exception $e ) {
+			$message = apply_filters( 'mwai_ai_exception', $e->getMessage() );
+			return new WP_REST_Response([ 'success' => false, 'message' => $message ], 500 );
 		}
 	}
+
+	function rest_settings_reset() {
+		try {
+			$options = $this->core->reset_options();
+			$success = !!$options;
+			$message = __( $success ? 'OK' : "Could not reset options.", 'seo-kiss' );
+			return new WP_REST_Response([ 'success' => $success, 'message' => $message, 'options' => $options ], 200 );
+		}
+		catch ( Exception $e ) {
+			$message = apply_filters( 'mwai_ai_exception', $e->getMessage() );
+			return new WP_REST_Response([ 'success' => false, 'message' => $message ], 500 );
+		}
+	}
+
+	function validate_updated_option( $option_name ) {
+		// $option_checkbox = get_option( 'SEOKISSoption_checkbox', false );
+		// $option_text = get_option( 'SEOKISSoption_text', 'Default' );
+		// if ( $option_checkbox === '' )
+		// 	update_option( 'SEOKISSoption_checkbox', false );
+		// if ( $option_text === '' )
+		// 	update_option( 'SEOKISSoption_text', 'Default' );
+		return $this->createValidationResult();
+	}
+
+	function createValidationResult( $result = true, $message = null) {
+		$message = $message ? $message : __( 'OK', 'seo-kiss' );
+		return ['result' => $result, 'message' => $message];
+	}
+
+	//#endregion
+
 
 	function rest_post_types() {
 		$data = $this->core->make_post_type_list( $this->core->get_post_types() );
@@ -115,7 +155,7 @@ class Meow_SeoKissRest
 	}
 
 	function rest_posts( $request ) {
-		$post_type = trim( $request->get_param('postType') );
+		$post_type = get_option( 'seo_kiss_options', null)['seo_kiss_default_post_type'] ?? null;
 
 		$args = [
 			'post_type' => $post_type,
@@ -133,6 +173,7 @@ class Meow_SeoKissRest
 				'permalink' => get_permalink( $post->ID ),
 				'status' => $this->core->calculate_seo_score( $post ),
 				'publish_date' => $post->post_date,
+				'featured_image' => get_the_post_thumbnail_url( $post->ID, 'full' ),
 				'seo_title' => get_post_meta( $post->ID, $this->core->meta_key_seo_title, true ),
 				'seo_excerpt' => get_post_meta( $post->ID, $this->core->meta_key_seo_excerpt, true ),
 				'rendered_title' => $this->core->build_title( $post ),
@@ -216,21 +257,6 @@ class Meow_SeoKissRest
 		}
 	}
 
-	function validate_updated_option( $option_name ) {
-		// $option_checkbox = get_option( 'SEOKISSoption_checkbox', false );
-		// $option_text = get_option( 'SEOKISSoption_text', 'Default' );
-		// if ( $option_checkbox === '' )
-		// 	update_option( 'SEOKISSoption_checkbox', false );
-		// if ( $option_text === '' )
-		// 	update_option( 'SEOKISSoption_text', 'Default' );
-		return $this->createValidationResult();
-	}
-
-	function createValidationResult( $result = true, $message = null) {
-		$message = $message ? $message : __( 'OK', 'seo-kiss' );
-		return ['result' => $result, 'message' => $message];
-	}
-
 
 	function rest_ai_suggest( $request ) {
 		try {
@@ -245,8 +271,16 @@ class Meow_SeoKissRest
 				], 404 );
 			}
 			
-			$ai_suggestion = $this->core->prompt_ai_for_field( $post, $params[ 'field' ] );
-	
+			global $mwai;
+			if (is_null( $mwai ) || !isset( $mwai ) ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Missing AI Engine.',
+				], 500 );
+			}else{
+				$ai_suggestion = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $post, $params[ 'field' ] );
+			}
+
 			if (empty($ai_suggestion) || is_null($ai_suggestion)) {
 				return new WP_REST_Response([
 					'success' => false,
@@ -270,7 +304,47 @@ class Meow_SeoKissRest
 		}
 	}
 
-	function rest_ai_quick_fix( $request ){
+	function rest_ai_magic_fix_update_post( $request ){
+		try{
+			$params = $request->get_json_params();
+			$post = get_post( $params[ 'id' ] );
+	
+			if ( !$post ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Post not found.',
+				], 404 );
+			}
+	
+			$fix_result = $this->core->magic_fix( $post, $params[ 'fixes' ], true );
+			if ( $fix_result === false ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Missing AI Engine.',
+				], 200 );
+			}
+	
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => [
+					'id_received' => $params[ 'id' ],
+					'fixes_result' => $fix_result,
+				]
+			], 200 );
+	
+		}
+		catch( Exception $e)
+		{
+			error_log($e->getMessage());
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	}
+
+	function rest_ai_magic_fix( $request ){
 		try{
 			$params = $request->get_json_params();
 			$post = get_post( $params[ 'id' ] );
@@ -282,7 +356,13 @@ class Meow_SeoKissRest
 				], 404 );
 			}
 
-			$fix_result = $this->core->quick_fix( $post, $params[ 'codes' ] );
+			$fix_result = $this->core->magic_fix( $post, $params[ 'codes' ] );
+			if ( $fix_result === false ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Missing AI Engine.',
+				], 200 );
+			}
 
 			return new WP_REST_Response([
 				'success' => true,
@@ -290,6 +370,7 @@ class Meow_SeoKissRest
 				'data' => [
 					'id_received' => $params[ 'id' ],
 					'codes_received' => $params[ 'codes' ],
+					'fix_result' => $fix_result,
 				]
 			], 200 );
 
@@ -310,7 +391,7 @@ class Meow_SeoKissRest
 			$search = $params[ 'search' ];
 			$search = str_replace( ' ', '+', $search );
 			
-			$ai_suggestion = $this->core->scrap_bing_request( $search );
+			$ai_suggestion = Meow_Modules_SeoKiss_Scraping::scrap_bing_request( $search );
 
 			preg_match('/title: (.+?), excerpt: (.+?), slug: (.+)/', $ai_suggestion, $matches);
 
@@ -329,6 +410,72 @@ class Meow_SeoKissRest
 					'title' => str_replace('"', '', $matches[1]),
 					'excerpt' => str_replace('"', '', $matches[2]),
 					'slug' => str_replace('"', '', $matches[3]),
+				]
+			], 200 );
+	
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	}
+
+	function rest_meta_tags( $request ){
+		try{
+			$params = $request->get_json_params();
+			$post = get_post( $params[ 'id' ] );
+	
+			if ( !$post ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Post not found.',
+				], 404 );
+			}
+	
+			$meta_tags = $this->core->get_post_meta_tags( $post );
+	
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => [
+					'id_received' => $params[ 'id' ],
+					'meta_tags' => $meta_tags,
+				]
+			], 200 );
+	
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	}
+
+	function rest_update_meta( $request ){
+		try{
+			$params = $request->get_json_params();
+			$post = get_post( $params[ 'id' ] );
+	
+			if ( !$post ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Post not found.',
+				], 404 );
+			}
+	
+			$meta_tags = $this->core->update_post_meta_tags( $post, $params[ 'tags' ] );
+	
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => [
+					'id_received' => $params[ 'id' ],
+					'meta_tags' => $meta_tags,
 				]
 			], 200 );
 	

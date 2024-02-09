@@ -2,9 +2,9 @@
 Contributors: TigrouMeow
 Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
-Requires at least: 4.9
+Requires at least: 5.6
 Tested up to: 6.2
-Stable tag: 0.0.9
+Stable tag: 0.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -56,11 +56,15 @@ Nothing yet.
 
 == Changelog ==
 
+= 0.1.0 (2023/09/11) =
+* Add: Magic Fix is now working! 🎉
+* Add: Meta Cleaner.
+* Info: AI-SEO KISS works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
+
 = 0.0.9 (2023/08/17) =
 * Add: Support for AI for generating titles, descriptions, etc.
 * Add: SEO Score.
 * Add: Readability Treshold.
-* Info: AI-SEO KISS works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
 
 = 0.0.8 (2023/04/06) =
 * Update: Improved UI.

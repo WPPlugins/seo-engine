@@ -10,6 +10,8 @@ class Meow_SeoKissCore
 	public $meta_key_seo_excerpt = '_kiss_seo_excerpt';
 	public $meta_key_skip = '_seokiss_ignore';
 
+	private $option_name = 'seo_kiss_options';
+
 	public function __construct() {
 		$this->site_url = get_site_url();
 		$this->is_rest = MeowCommon_Helpers::is_rest();
@@ -18,7 +20,7 @@ class Meow_SeoKissCore
 
 	function init() {
 		// Part of the core, settings and stuff
-		$this->admin = new Meow_SeoKissAdmin();
+		$this->admin = new Meow_SeoKissAdmin( $this );
 
 		// Only for REST
 		if ( $this->is_rest ) {
@@ -68,9 +70,10 @@ class Meow_SeoKissCore
 				return false;
 			}
 			else {
-				//verify that the post still exists TODO : Fix, create a post with 2 same titles and delete one
+				//verify that the post still exists
 				$post = get_post( $duplicate_hashes[ $title_hash ] );
-				if( empty( $post ) ) {
+				error_log( print_r( $post, true ) );
+				if( empty( $post ) || $post->post_status == 'trash') {
 					unset( $duplicate_hashes[ $title_hash ] );
 					update_option( 'seo_kiss_title_hashes', $duplicate_hashes );
 					return false;
@@ -133,7 +136,7 @@ class Meow_SeoKissCore
 		if ( $seo_title_length < 10 || $seo_title_length > 80 ) {
 
 			$errors = [
-				'messages' => [ ...$errors['messages'] ,  'Title (for SEO) should be between 10 and 70 characters (80 max). Currently ' . $seo_title_length . ' characters.' ],
+				'messages' => [ ...$errors['messages'] ,  sprintf( "Title (for SEO) should be between 10 and 70 characters (80 max). Currently %s characters.", $seo_title_length ) ],
 				'codes' => [ ...$errors['codes'] ,  'title_seo_length' ],
 			];
 		}
@@ -155,7 +158,7 @@ class Meow_SeoKissCore
 		if ( $seo_excerpt_length < 10 || $seo_excerpt_length > 160 ) {
 	
 			$errors = [
-				'messages' => [ ...$errors['messages'] ,  'Excerpt (for SEO) should be between 10 and 160 characters (180 max). Currently ' . $seo_excerpt_length . ' characters.' ],
+				'messages' => [ ...$errors['messages'] ,  sprintf( "Excerpt (for SEO) should be between 10 and 160 characters (180 max). Currently %s characters.", $seo_excerpt_length ) ],
 				'codes' => [ ...$errors['codes'] ,  'excerpt_seo_length' ],
 			];
 		}
@@ -164,7 +167,7 @@ class Meow_SeoKissCore
 		$number_of_tests++;
 		if ( strlen( $post->post_name ) > 64 ) {
 			$errors = [
-				'messages' => [ ...$errors['messages'] ,  'Slug should be less than 64 characters (80 max). Currently ' . strlen( $post->post_name ) . ' characters.' ],
+				'messages' => [ ...$errors['messages'] ,  sprintf( "The slug should be less than 64 characters. Currently %s characters.", strlen( $post->post_name ) ) ],
 				'codes' => [ ...$errors['codes'] ,  'slug_length' ],
 			];
 		}
@@ -174,7 +177,7 @@ class Meow_SeoKissCore
 		$words = explode( '-', $post->post_name );
 		if ( count( $words ) > 6 ) {
 			$errors = [
-				'messages' => [ ...$errors['messages'] ,  'Slug should be less than 5 words. Currently ' . count( $words ) . ' words.' ],
+				'messages' => [ ...$errors['messages'] ,  sprintf( "The slug should be less than 5 words. Currently %s words.", count( $words ) ) ],
 				'codes' => [ ...$errors['codes'] ,  'slug_words' ],
 			];
 		}
@@ -184,7 +187,7 @@ class Meow_SeoKissCore
 		$number_of_tests++;
 		if ( str_word_count( $post->post_content ) < 300 ) {
 			$errors = [
-				'messages' => [ ...$errors['messages'] ,  'The post is too short. It should be at least 300 words. Currently ' . str_word_count( $post->post_content ) . ' words.' ],
+				'messages' => [ ...$errors['messages'] ,  sprintf( "The post is too short. It should be at least 300 words. Currently %s words.", str_word_count( $post->post_content ) ) ],
 				'codes' => [ ...$errors['codes'] ,  'post_too_short' ],
 			];
 		}
@@ -194,7 +197,7 @@ class Meow_SeoKissCore
 		$alt_count = count( $this->check_images_alt_text( $post->post_content ) );
 		if( $alt_count != 0  ) {
 			$errors = [
-				'messages' => [ ...$errors['messages'] ,  'You have ' . $alt_count . ' image' . ( $alt_count >= 2 ? 's' : '' ) . ' without alt text.' ],
+				'messages' => [ ...$errors['messages'] ,  sprintf( "You have %s image%s without alt text.", $alt_count, ( $alt_count >= 2 ? 's' : '' ) ) ],
 				'codes' => [ ...$errors['codes'] ,  'images_missing_alt_text' ],
 			];
 		}
@@ -209,20 +212,21 @@ class Meow_SeoKissCore
 			];
 		}
 		else {
-			$info_messages[] = 'The post includes ' . $links[ 'internal' ] . ' internal and ' . $links[ 'external' ] . ' external links.';
+			$info_messages[] = sprintf( "The post includes %s internal and %s external links.", $links[ 'internal' ], $links[ 'external' ] );
 		}
 
 		// Check the readability score.
 		$number_of_tests++;
-		$readability = $this->calculate_readability( $post->post_content );
+		$readability_module = new Meow_Modules_SeoKiss_Readability();
+		$readability = $readability_module->calculate_readability( $post->post_content );
 		if ( $readability != 0 ) {
 
-			$readability_message = 'The post readability score is ' . $readability[ 'flesch_kincaid' ] . '%. This correponds to a ' . $readability[ 'grade' ] . ' level.';
+			$readability_message = sprintf( "The post's readability score is %s%%, it's %s", $readability[ 'flesch_kincaid' ], $readability[ 'grade' ] );
 			$readability_treshold = get_option( 'seo_kiss_options' )[ 'seo_kiss_readability_treshold' ] ?? 50;
 
 			if( $readability[ 'flesch_kincaid' ] < $readability_treshold ){
 				$errors = [
-					'messages' => [ ...$errors['messages'] ,  $readability_message . ' It should be more than ' . $readability_treshold . '%.' ],
+					'messages' => [ ...$errors['messages'] ,  $readability_message . ' Aim for a score above ' . $readability_treshold . '%.' ],
 					'codes' => [ ...$errors['codes'] ,  'readability_score' ],
 				];
 			}
@@ -329,99 +333,42 @@ class Meow_SeoKissCore
 		echo '<meta name="description" content="' . esc_html( $excerpt ) . '" />';
 	}
 
-	// Mainly for English.
-	function count_syllables( $word ) {
-		$word = strtolower( trim( $word ) );
-		if ( strlen( $word ) <= 3 ) { return 1; }
-
-		$word = preg_replace( '/[^a-z]/is', '', $word );
-		$vowels = [ 'a', 'e', 'i', 'o', 'u', 'y' ];
-		$syllables = 0;
-		$was_vowel = false;
-
-		for ( $i = 0; $i < strlen( $word ); $i++ ) {
-			$is_vowel = in_array( $word[$i], $vowels );
-			if ( $is_vowel && !$was_vowel ){ $syllables++; }
-			$was_vowel = $is_vowel;
-		}
-
-		$tail = substr( $word, -2 );
-
-		if ( $tail == 'es' || $tail == 'ed' ){ $syllables--;}
-		if ( strlen( $word  > 2 && substr( $word, -2 ) ) == 'le' ){ $syllables++; }
-		if ( $syllables == 0) $syllables = 1;
-
-		return $syllables;
-	}
-	
-	function calculate_readability( $content ) {
-		$content = wp_kses_post( $content );
-		$word_count = str_word_count( $content );
-		$readability = [
-			'flesch_kincaid' => 0,
-			'grade' => 'unknown',
-		];
-	
-		if ( $word_count == 0 ) {
-			return 0;
-		}
-	
-		$sentences = preg_split( '/(?<=[.?!])\s+/', $content, -1, PREG_SPLIT_NO_EMPTY );
-		$sentence_count = count( $sentences );
-	
-		$syllables = 0;
-		$words = explode( ' ', $content );
-		foreach ( $words as $word ) {
-			$syllables += $this->count_syllables( $word );
-		}
-	
-		$flesch_kincaid = round( 206.835 - ( 1.015 * ( $word_count / $sentence_count ) ) - ( 84.6 * ( $syllables / $word_count ) ), 2 );
-		$flesch_kincaid = min( max( $flesch_kincaid, 0 ), 100 );
-
-		$readability[ 'flesch_kincaid' ] = $flesch_kincaid;
-
-		switch( $readability[ 'flesch_kincaid' ] ){
-			case ( $readability[ 'flesch_kincaid' ] < 10 ):
-				$readability[ 'grade' ] = 'Professional (Extremely difficult to read. Best understood by university graduates)';
-				break;
-			case ( $readability[ 'flesch_kincaid' ] < 30 ):
-				$readability['grade'] = 'College graduate (Very difficult to read. Best understood by university graduates)';
-				break;
-			case ( $readability[ 'flesch_kincaid' ] < 50 ):
-				$readability['grade'] = 'College student (Difficult to read)';
-				break;
-			case ( $readability[ 'flesch_kincaid' ] < 60 ):
-				$readability['grade'] = '10th to 12th grade (Fairly difficult to read)';
-				break;
-			case ( $readability[ 'flesch_kincaid' ] < 70 ):
-				$readability[ 'grade' ] = '8th & 9th grade (Plain English. Easily understood by 13- to 15-year-old students)';
-				break;
-			case ( $readability['flesch_kincaid'] < 80 ):
-				$readability[ 'grade' ] = '7th grade (Fairly easy to read)';
-				break;
-			case ( $readability[ 'flesch_kincaid' ] < 90 ):
-				$readability[ 'grade' ] = '6th grade (Easy to read. Conversational English for consumers)';
-				break;
-			case ( $readability[ 'flesch_kincaid' ] <= 100 ):
-				$readability[ 'grade' ] = '5th grade (Very easy to read. Easily understood by an average 11-year-old student)';
-				break;
-		}
-
-		return $readability;
-	}
-
 	function get_images_from_content( $content ) {
 		$images = array();
+
 		if ( preg_match_all( '/<img[^>]+>/i', $content, $matches ) ) {
 			foreach ( $matches[0] as $image ) {
 				if ( preg_match( '/src="([^"]+)"/i', $image, $src ) ) {
 					$images[] = array(
-						'src' => $src[ 1 ],
+						'src' => preg_replace('~-[0-9]+x[0-9]+.~', '.', $src[ 1 ] ),
 						'alt' => preg_match( '/alt="([^"]+)"/i', $image, $alt ) ? $alt[ 1 ] : '',
 					);
 				}
 			}
 		}
+		return $images;
+	}
+
+	function get_images_from_content_with_above_paragraph( $img_src_array, $content ) {
+		$images = [];
+
+		//Get all the text before the img src
+		foreach ( $img_src_array as $img_src ) {
+
+			$before_img = substr( $content, 0, strpos( $content, $img_src ) );
+			$before_img = substr( $before_img, strrpos( $before_img, '<p>' ) + 3 );
+			$before_img = strip_tags( $before_img );
+			$before_img = preg_replace( '/\s+/', ' ', $before_img );
+			$before_img = trim( $before_img );
+			
+			$images[] = array(
+				'src' => $img_src,
+				'alt' => $before_img,
+				'text' => $before_img,
+			);
+		}
+		
+
 		return $images;
 	}
 
@@ -431,6 +378,13 @@ class Meow_SeoKissCore
 
 		foreach ( $images as $image ) {
 			if ( empty( $image[ 'alt' ] ) ) {
+
+				$attachment_id = attachment_url_to_postid( $image[ 'src' ] );
+				if ( !empty( get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) ) ) {
+					error_log( sprintf( "[SEO_KISS] Warning : Image (post ID : %s) already has an alt text in media library, but does not have one in the post content.", $attachment_id ) );
+					continue;
+				}
+
 				$missing_alt_text[] = $image[ 'src' ];
 			}
 		}
@@ -465,83 +419,74 @@ class Meow_SeoKissCore
 	}
 
 
-	function scrap_bing_request( $search ){
-		$url = "https://www.bing.com/search?q=" . $search;
-		$response = wp_remote_get( $url );
-
-		// Scraping
-		$dom = new DOMDocument();
-		@$dom->loadHTML( $response['body'] );
-		$finder = new DomXPath( $dom );
-
-		$titles = [];
-		$nodes = $finder->query( "//li[@class='b_algo']//h2" );
-		foreach ( $nodes as $node ) {
-			$titles[] = $node->nodeValue;
-		}
-
-		$excerpts = [];
-		$nodes = $finder->query( "//li[@class='b_algo']//div[@class='b_caption']" );
-		foreach ( $nodes as $node ) {
-
-			$spans = $node->getElementsByTagName('span');
-			foreach ($spans as $span) {
-				$span->parentNode->removeChild($span);
-			}
-
-			$excerpts[] = $node->nodeValue;
-		}
-
-		$slugs = [];
-		$nodes = $finder->query( "//li[@class='b_algo']//cite" );
-		foreach ( $nodes as $node ) {
-			$slug = substr($node->nodeValue, strrpos($node->nodeValue, '/') + 1);
-			$slug = str_replace( '...', '', $slug);
-			$slugs[] = $slug;
-		}
-
-		global $mwai;
-		$prompt = "Given the search term: \"" . $search . "\", the following are the top results on Bing. Titles : \"" . implode( ', ', $titles ) . "\". Excerpts : \"" . implode( ', ', $excerpts ) . "\". Slugs : \"" . implode( ', ', $slugs ) . "\". Create only one of each new, SEO-friendly title, excerpt and slug based on the top results. Return a response in the following format: \"title: <title>, excerpt: <excerpt>, slug: <slug>\".";
-		
-		$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'max_tokens' => 150 ] );
-
-		return $ai_suggestion;
-	}
-
-	function prompt_ai_for_field($post, $field){
-
-		$originalContent = strip_tags(substr($post->post_content, 0, 400));
-		$prompt = "";
-
-		switch ($field){
-			case 'title':
-				$prompt = "Given the original title: \"" . $post->post_title . "\" and the beginning of the post: \"" .  $originalContent . "\", formulate a new, captivating, SEO-optimized title.";
-				break;
-			case 'excerpt':
-				$prompt = "Given the original excerpt: \"" .  strip_tags($post->post_excerpt) . "\" and the beginning of the post: \"" .  $originalContent . "\", write a concise, engaging and SEO-friendly excerpt.";
-				break;
-			case 'seo_title':
-				$prompt = "For the website \"" . get_bloginfo( 'name' ) . "\". Given the original SEO title: \"" . get_post_meta( $post->ID, $this->core->meta_key_seo_title, true ) . "\" and the beginning of the post: \"" .  $originalContent . "\", create a new, SEO-optimized title that will attract more clicks The format should be \"<short_title_keywords> | <site name>\".";
-				break;
-			case 'seo_excerpt':
-				$prompt = "For the website \"" . get_bloginfo( 'name' ) . "\". Given the original SEO excerpt: \"" . get_post_meta( $post->ID, $this->core->meta_key_seo_excerpt, true ) . "\" and the beginning of the post: \"" .  $originalContent . "\", write a new, SEO-friendly excerpt that will entice readers to click. The most important keywords should be at the beginning of the excerpt.";
-				break;
-			case 'slug':
-				$prompt = "Given the original slug: \"" . $post->post_name . "\" and the beginning of the post: \"" .  $originalContent . "\", create a new, SEO-friendly slug that will help your post rank higher in search engines. (5 words or less)";
-				break;
-			default :
-				$prompt = "As an AI cat named Nyao, create a witty pun incorporating both cats and SEO.";
-				break;
-		}
-
-		global $mwai;
-		$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'max_tokens' => 150 ] );
-
-		return $ai_suggestion;
-	}
-
-	function quick_fix( $post, $errors ){
+	function magic_fix( $post, $errors, $update_post = false){
 		//For the error codes refer to this notion page : https://www.notion.so/meowarts/Error-codes-table-220cc0999fdd4e56943a6957de4be854
+		$magic_fixes = [];
+		$start_time = microtime( true );
+
+		global $mwai;
+		if (is_null( $mwai ) || !isset( $mwai ) ) {
+			error_log( '[SEO_KISS_MAGIC_FIX] Missing AI Engine.');
+			return false;
+		}
+
+		$magic_fix_module = new Meow_Modules_SeoKiss_Magic_Fix( $post );
+		
+		$fix_to_ignore = get_option( 'seo_kiss_options' )[ 'seo_kiss_select_magic_fix' ] ?? [ ];
+		$errors = array_diff( $errors, $fix_to_ignore );
+
+		foreach ( $errors as $error_key => $error) {
+			$error_switch = $update_post ? $error_key : $error;
+			$elapsed_time = microtime( true ) - $start_time;
+			error_log( '[SEO_KISS_MAGIC_FIX] Elapsed time : ' . sprintf('%0.2f', $elapsed_time) . ' seconds. Now processing : ' . $error_switch );
+			switch ( $error_switch ) {
+				case 'post_not_updated':
+					$magic_fixes['post_not_updated'] = $update_post ? $magic_fix_module->magic_fix_post_not_updated_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_post_not_updated( );
+					break;
+				case 'title_missing':
+					$magic_fixes['title_missing'] =  $update_post ? $magic_fix_module->magic_fix_title_missing_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_title_missing(  );
+					break;
+				case 'title_not_unique':
+					$magic_fixes['title_not_unique'] =  $update_post ? $magic_fix_module->magic_fix_title_missing_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_title_missing(  );
+					break;
+				case 'title_seo_length':
+					$magic_fixes['title_seo_length'] =  $update_post ? $magic_fix_module->magic_fix_title_seo_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_title_seo(  );
+					break;
+				case 'excerpt_missing':
+					$magic_fixes['excerpt_missing'] =  $update_post ? $magic_fix_module->magic_fix_excerpt_missing_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_excerpt_missing(  );
+					break;
+				case 'excerpt_seo_length':
+					$magic_fixes['excerpt_seo_length'] =  $update_post ? $magic_fix_module->magic_fix_excerpt_seo_length_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_excerpt_seo_length(  );
+					break;
+				case 'slug_length':
+				case 'slug_words':
+					$magic_fixes['slug_words'] = $update_post ? $magic_fix_module->magic_fix_slug_length_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_slug_length(  );
+					break;
+				case 'post_too_short':
+					$magic_fixes['post_too_short'] =  $update_post ? $magic_fix_module->magic_fix_post_too_short_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_post_too_short(  );
+					break;
+				case 'images_missing_alt_text':
+
+					if( !$update_post ) {
+
+						$images_no_alt_text = $this->check_images_alt_text( $post->post_content );
+						$images = $this->get_images_from_content_with_above_paragraph( $images_no_alt_text, $post->post_content );
+						
+						error_log( '[SEO_KISS_MAGIC_FIX] Images : ' . print_r( $images, true ) );
+						error_log( '[SEO_KISS_MAGIC_FIX] Images missing alt text : ' . print_r( $images_no_alt_text, true ) );
+					}
+					
+					$magic_fixes['images_missing_alt_text'] =  $update_post ? $magic_fix_module->magic_fix_images_missing_alt_text_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_images_missing_alt_text( $images, $images_no_alt_text );
+					break;
+				case 'links_missing':
+					$magic_fixes['links_missing'] = $update_post ? $magic_fix_module->magic_fix_links_missing_update_post( $error[ 'value' ] ) : $magic_fix_module->magic_fix_links_missing(  );
+					break;
+				default:
+					break;
+			}
+		}
+
+		return $magic_fixes;
 	}
 
 	/**
@@ -556,6 +501,183 @@ class Meow_SeoKissCore
 	function can_access_features() {
 		return apply_filters( 'seo_kiss_allow_usage', current_user_can( 'administrator' ) );
 	}
+
+	#region Options
+
+	function get_option( $option, $default = null ) {
+		$options = $this->get_all_options();
+		return $options[$option] ?? $default;
+	}
+
+	function list_options() {
+		return array(
+			  //POST TYPEX
+			'seo_kiss_default_post_type' => 'post',
+			'seo_kiss_posts_limit' => 10,
+			'seo_kiss_posts_types' => $this->make_post_type_list( $this->get_post_types() ),
+			'seo_kiss_select_post_types' => ['post'],
+
+			//PREFERENCES
+			'seo_kiss_readability_treshold' => 50,
+			//get_locale to full language name
+			'seo_kiss_language' => $this->get_language_name( get_locale() ) ?? 'English',
+			'seo_kiss_meta_cleaner' => false,
+
+
+			//AI PARAMETERS
+			'seo_kiss_ai_magic_fix' => false,
+			'seo_kiss_select_magic_fix' => [
+
+				//Ignored until pro
+				'post_too_short',
+				'images_missing_alt_text',
+				'links_missing',
+				'readability_score',
+			],
+
+			'seo_kiss_ai_magic_wand' => false,
+			'seo_kiss_ai_web_scraping' => false,
+		);
+	}
+
+	function get_all_options() {
+		$options = get_option( $this->option_name, null );
+		return $options;
+	}
+
+	function update_options( $options ) {
+		if ( $options == get_option( $this->option_name ) ) {
+			return $options;
+		}
+
+		if ( !update_option( $this->option_name, $options, false ) ) {
+			return false;
+		}
+		$options = $this->sanitize_options();
+		return $options;
+	}
+
+	function update_option( $option, $value ) {
+		$options = $this->get_all_options( true );
+		$options[$option] = $value;
+		return $this->update_options( $options );
+	}
+
+	function reset_options() {
+		return $this->update_options( $this->list_options() );
+	}
+
+	// Validate and keep the options clean and logical.
+	function sanitize_options() {
+		$options = $this->get_all_options();
+		$needs_update = false;
+
+		// sanitize something
+
+		if ( $needs_update ) {
+			update_option( $this->option_name, $options, false );
+		}
+		return $options;
+	}
+
+	function get_language_name( $locale ) {
+		$locale_name_array = [
+			'en_US' => 'English (US)',
+			'en_GB' => 'English (UK)',
+			'en_AU' => 'English (Australia)',
+			'en_CA' => 'English (Canada)',
+			'fr_FR' => 'French',
+			'fr_BE' => 'French (Belgium)',
+			'fr_CA' => 'French (Canada)',
+			'de_DE' => 'German',
+			'de_CH' => 'German (Switzerland)',
+			'de_AT' => 'German (Austria)',
+			'it_IT' => 'Italian',
+			'pt_PT' => 'Portuguese',
+			'pt_BR' => 'Portuguese (Brazil)', 
+			'es_ES' => 'Spanish',
+			'es_MX' => 'Spanish (Mexico)',
+			'es_GT' => 'Spanish (Guatemala)',
+			'es_CL' => 'Spanish (Chile)',
+			'es_AR' => 'Spanish (Argentina)',
+			'es_CO' => 'Spanish (Colombia)',
+			'es_PE' => 'Spanish (Peru)',
+			'es_VE' => 'Spanish (Venezuela)',
+			'nl_NL' => 'Dutch',
+			'nl_BE' => 'Dutch (Belgium)',
+			'ru_RU' => 'Russian',
+			'pl_PL' => 'Polish',
+			'ja' => 'Japanese',
+			'zh_CN' => 'Chinese (China)',
+			'zh_TW' => 'Chinese (Taiwan)',
+			'ko_KR' => 'Korean',
+			'ar' => 'Arabic',
+			'he_IL' => 'Hebrew',
+			'id_ID' => 'Indonesian',
+			'ms_MY' => 'Malay',
+			'th' => 'Thai',
+			'vi' => 'Vietnamese',
+			'tr_TR' => 'Turkish',
+			'bg_BG' => 'Bulgarian',
+			'el' => 'Greek',
+			'da_DK' => 'Danish',
+			'fa_IR' => 'Persian',
+			'fi' => 'Finnish',
+			'hi_IN' => 'Hindi',
+			'hr' => 'Croatian',
+			'hu_HU' => 'Hungarian',
+			'nb_NO' => 'Norwegian (Bokmål)',
+			'ro_RO' => 'Romanian',
+			'sl_SI' => 'Slovenian',
+			'sv_SE' => 'Swedish',
+			'uk' => 'Ukrainian',
+			'cs_CZ' => 'Czech',
+			'sk_SK' => 'Slovak',
+			'lt_LT' => 'Lithuanian',
+			'mk_MK' => 'Macedonian',
+			'mg_MG' => 'Malagasy',
+			'ta_IN' => 'Tamil',
+			'tl' => 'Tagalog',
+			'az_AZ' => 'Azerbaijani',
+			'az_TR' => 'Azerbaijani (Turkey)'  
+		  ];
+
+		if ( isset( $locale_name_array[ $locale ] ) ) {
+			return $locale_name_array[ $locale ];
+		}
+		else {
+			return null;
+		}
+	}
+
+	function get_post_meta_tags( $post ) {
+		global $wpdb;
+		$meta_tags = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $wpdb->postmeta WHERE `meta_key` LIKE %s AND `post_id` = %d", '%seo%', $post->ID ) );
+
+		return $meta_tags;
+	}
+
+	function update_post_meta_tags( $post, $meta_tags ) {
+		global $wpdb;
+
+		foreach( $meta_tags as $meta_tag ) {
+
+			if ( $meta_tag[ 'modified' ] ) {
+				if ( $meta_tag[ 'meta_value' ] == '' ) {
+					$wpdb->delete( $wpdb->postmeta, array( 'meta_id' => $meta_tag['meta_id'] ) );
+				}
+				else {
+					$wpdb->update( $wpdb->postmeta, array( 'meta_value' => $meta_tag['meta_value'] ), array( 'meta_id' => $meta_tag['meta_id'] ) );
+				}
+			}
+		}
+
+		return $meta_tags;
+	}
+
+
+
+	// #endregion
 }
 
 ?>

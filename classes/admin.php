@@ -2,9 +2,10 @@
 class Meow_SeoKissAdmin extends MeowCommon_Admin {
 
 	public $core;
-	private $option_name = 'seo_kiss_options';
 
-	public function __construct() {
+	public function __construct( $core ) {
+		$this->core = $core;
+		
 		parent::__construct( SEOKISS_PREFIX, SEOKISS_ENTRY, SEOKISS_DOMAIN, class_exists( 'MeowPro_SeoKissCore' ) );
 		if ( is_admin() ) {
 			add_action( 'admin_menu', array( $this, 'app_menu' ) );
@@ -38,7 +39,7 @@ class Meow_SeoKissAdmin extends MeowCommon_Admin {
 		wp_enqueue_style( 'meow-neko-ui-lato-font' );
 
 		// Localize and options
-		wp_localize_script( 'seo_kiss_seo', 'seo_kiss_seo', array_merge( [
+		wp_localize_script( 'seo_kiss_seo', 'seo_kiss_seo', [
 			'api_url' => rest_url( 'seo-kiss/v1' ),
 			'rest_url' => rest_url(),
 			'plugin_url' => SEOKISS_URL,
@@ -49,7 +50,8 @@ class Meow_SeoKissAdmin extends MeowCommon_Admin {
 			'rest_nonce' => wp_create_nonce( 'wp_rest' ),
 			'fabicon_url' => get_site_icon_url(),
 			'site_name' => get_bloginfo('name'),
-		], $this->get_all_options() ) );
+			'options' => $this->core->get_all_options(),
+		] );
 	}
 
 	function is_registered() {
@@ -65,48 +67,7 @@ class Meow_SeoKissAdmin extends MeowCommon_Admin {
 		echo '<div id="SEOKISS-admin-settings"></div>';
 	}
 
-	function list_options() {
-		return array(
-			//POST TYPEX
-			'seo_kiss_default_post_type' => 'post',
-			'seo_kiss_posts_limit' => 10,
-			'seo_kiss_select_post_types' => ['post', 'page'],
-
-			//PREFERENCES
-			'seo_kiss_readability_treshold' => 50,
-
-			//AI PARAMETERS
-			'seo_kiss_ai_quick_fix' => false,
-			'seo_kiss_ai_magic_wand' => false,
-			'seo_kiss_ai_web_scraping' => false,
-		);
-	}
-
-	function get_plugin_option_name() {
-		return $this->option_name;
-	}
-
-	function get_all_options() {
-
-		$current_options[$this->option_name] = get_option( $this->option_name, null );
-
-		if ( empty( $current_options[$this->option_name] ) ) {
-			$this->upgrage_to_global_option();
-			$current_options[$this->option_name] = get_option( $this->option_name, null );
-		}
-
-		return $current_options;
-	}
-
-	function upgrage_to_global_option() {
-		$options = $this->list_options();
-		$current_options = [];
-		foreach ( $options as $option => $default ) {
-			$current_options[$option] = get_option( $option, $default );
-			delete_option( $option );
-		}
-		update_option( $this->option_name , $current_options );
-	}
+	
 }
 
 ?>
