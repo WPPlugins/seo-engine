@@ -1,24 +1,22 @@
-=== AI-SEO KISS (Keep It Simple Stupid) ===
+=== SEO Engine ===
 Contributors: TigrouMeow
 Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.4
-Stable tag: 0.1.8
+Stable tag: 0.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-SEO for AI-Driven Search. As AI takes the lead in search technology, AI-SEO KISS helps you adapt to this evolution by removing traditional SEO hassles and empowering you to create outstanding content for the AI era. Keep it simple stupid, for the win!
+SEO for AI-Driven Search. As AI takes the lead in search technology, SEO Engine helps you adapt to this evolution by removing traditional SEO hassles and empowering you to create outstanding content for the AI era. Keep it simple stupid, for the win!
 
 == Description ==
 
-AI-SEO KISS makes optimization simpler by targeting important aspects like titles, descriptions, permalinks, and more. There's no need for expert SEO skills - this plugin smooths out the process, letting you focus on crafting high-quality content. Stop wasting time and money on SEO and burdening your website with bulky plugins. Make sure your website appeals to both humans and AI bots! 🎵
-
-KISS stands for "Keep It Simple, Stupid" – a humorous reminder to avoid unnecessary complexity. The idea is that sometimes, the simplest solutions are the most effective. 
+SEO Engine makes optimization simpler by targeting important aspects like titles, descriptions, permalinks, and more. There's no need for expert SEO skills - this plugin smooths out the process, letting you focus on crafting high-quality content. Stop wasting time and money on SEO and burdening your website with bulky plugins. Make sure your website appeals to both humans and AI bots! 🎵
 
 == Features ==
 
-Here is what AI-SEO KISS does for you:
+Here is what SEO Engine does for you:
 
 - Automatically create meta titles and descriptions
 - Use the default format {TITLE} | {SITENAME} for meta titles
@@ -44,7 +42,7 @@ Introducing your essential SEO checklist! To ensure your website ranks well in s
 
 == Installation ==
 
-1. Upload `seo-kiss` to the `/wp-content/plugins/` directory
+1. Upload `seo-engine` to the `/wp-content/plugins/` directory
 2. Activate the plugin through the 'Plugins' menu in WordPress
 
 == Upgrade Notice ==
@@ -57,13 +55,16 @@ Nothing yet.
 
 == Changelog ==
 
+= 0.2.0 (2024/02/09) =
+* Update: It is now SEO Engine!
+
 = 0.1.8 (2024/02/02) =
 * Add: Maintenance Import / Export options for enhanced data management.
 * Add: NekoPill indicator for AI Engine status, providing visual feedback on operational status.
 * Fix: Addressed issues with undefined length and competitors for more reliable analytics.
 * Fix: Resolved language update reset issue, ensuring persistent settings across updates.
 * Fix: Eliminated warning log spam when no Google key is present, for a cleaner log experience.
-* Info: AI-SEO KISS works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
+* Info: SEO Engine works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
 
 = 0.1.7 (2023/12/25) =
 * Update: UX enhancements with improved charts and loading indicators.
@@ -112,7 +113,7 @@ Nothing yet.
 
 = 0.0.5 (2023/03/28) =
 * Update: Better UI.
-* Update: Renamed in AI-SEO KISS, as the goal of this plugin is to help you adapt to the AI era.
+* Update: Renamed in SEO Engine, as the goal of this plugin is to help you adapt to the AI era.
 
 = 0.0.4 (2023/02/16) =
 * Add: We can now ignore/skip certain posts.

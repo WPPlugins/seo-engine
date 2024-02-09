@@ -1,9 +1,9 @@
 <?php
 
-class Meow_SeoKissRest
+class Meow_SeoEngineRest
 {
 	private $core = null;
-	private $namespace = 'seo-kiss/v1';
+	private $namespace = 'seo-engine/v1';
 	
 	public function __construct( $core, $admin ) {
 		if ( !current_user_can( 'administrator' ) ) {
@@ -130,7 +130,7 @@ class Meow_SeoKissRest
 			$value = $params['options'];
 			$options = $this->core->update_options( $value );
 			$success = !!$options;
-			$message = __( $success ? 'OK' : "Could not update options.", 'seo-kiss' );
+			$message = __( $success ? 'OK' : "Could not update options.", 'seo-engine' );
 			return new WP_REST_Response([ 'success' => $success, 'message' => $message, 'options' => $options ], 200 );
 		}
 		catch ( Exception $e ) {
@@ -143,7 +143,7 @@ class Meow_SeoKissRest
 		try {
 			$options = $this->core->reset_options();
 			$success = !!$options;
-			$message = __( $success ? 'OK' : "Could not reset options.", 'seo-kiss' );
+			$message = __( $success ? 'OK' : "Could not reset options.", 'seo-engine' );
 			return new WP_REST_Response([ 'success' => $success, 'message' => $message, 'options' => $options ], 200 );
 		}
 		catch ( Exception $e ) {
@@ -154,7 +154,7 @@ class Meow_SeoKissRest
 
 	function rest_generate_sitemap() {
 		try {
-			$sitemap = new Meow_SeoKissSitemap( null );
+			$sitemap = new Meow_SeoEngineSitemap( null );
 			$path = $sitemap->create_sitemap();
 
 			return new WP_REST_Response([ 'success' => true, 'message' => 'OK', 'path' => $path ], 200 );
@@ -176,7 +176,7 @@ class Meow_SeoKissRest
 	}
 
 	function createValidationResult( $result = true, $message = null) {
-		$message = $message ? $message : __( 'OK', 'seo-kiss' );
+		$message = $message ? $message : __( 'OK', 'seo-engine' );
 		return ['result' => $result, 'message' => $message];
 	}
 
@@ -192,7 +192,7 @@ class Meow_SeoKissRest
 	}
 
 	function rest_posts( $request ) {
-		$post_type = get_option( 'seo_kiss_options', null)['seo_kiss_default_post_type'] ?? null;
+		$post_type = get_option( 'seo_kiss_options', null)['seo_engine_default_post_type'] ?? null;
 
 		$args = [
 			'post_type' => $post_type,
@@ -253,7 +253,7 @@ class Meow_SeoKissRest
 
 		// Update the AI keywords.
 		$ai_keywords = $params['ai_keywords'] == '' ? null : explode(' ', $params['ai_keywords'] );
-		$this->update_or_delete_post_meta( $post_id, '_seo_kiss_ai_keywords', $ai_keywords );
+		$this->update_or_delete_post_meta( $post_id, '_seo_engine_ai_keywords', $ai_keywords );
 
 
 		// Update the post metadata.
@@ -308,9 +308,9 @@ class Meow_SeoKissRest
 
 
 	function rest_fetch_searches(  ) {
-		$searches = get_option( 'seo_kiss_searches', [] );
-		$interval = get_option( 'seo_kiss_options', null )[ 'seo_kiss_google_interval_hours' ] ?? 24;
-		$track_points = (int)get_option( 'seo_kiss_options', null )[ 'seo_kiss_google_track_points' ] ?? 60;
+		$searches = get_option( 'seo_engine_searches', [] );
+		$interval = get_option( 'seo_kiss_options', null )[ 'seo_engine_google_interval_hours' ] ?? 24;
+		$track_points = (int)get_option( 'seo_kiss_options', null )[ 'seo_engine_google_track_points' ] ?? 60;
 
 
 		foreach ( $searches as $key => $search ) {
@@ -343,7 +343,7 @@ class Meow_SeoKissRest
 			$searches[ $key ]['top_competitors'] = $result['top_competitors'];
 		}
 
-		update_option( 'seo_kiss_searches', $searches );
+		update_option( 'seo_engine_searches', $searches );
 		
 		return new WP_REST_Response([
 			'success' => true,
@@ -357,11 +357,11 @@ class Meow_SeoKissRest
 
 		$params = $request->get_json_params();
 
-		$searches = get_option( 'seo_kiss_searches', [] );
+		$searches = get_option( 'seo_engine_searches', [] );
 
 		unset( $searches[ $params['id'] ] );
 
-		update_option( 'seo_kiss_searches', $searches );
+		update_option( 'seo_engine_searches', $searches );
 
 		return new WP_REST_Response([
 			'success' => true,
@@ -383,13 +383,13 @@ class Meow_SeoKissRest
 		try {
 
 		$params = $request->get_json_params();
-		$searches = get_option( 'seo_kiss_searches', [] );
+		$searches = get_option( 'seo_engine_searches', [] );
 
 		if ( $params['force_update'] ){
 
 			$searches[ $params['id'] ]['force_update'] = true;
 
-			update_option( 'seo_kiss_searches', $searches );
+			update_option( 'seo_engine_searches', $searches );
 
 			return new WP_REST_Response([
 				'success' => true,
@@ -419,7 +419,7 @@ class Meow_SeoKissRest
 			'last_ranks' => [],
 		];
 
-		update_option( 'seo_kiss_searches', $searches );
+		update_option( 'seo_engine_searches', $searches );
 
 		return new WP_REST_Response([
 			'success' => true,
@@ -458,7 +458,7 @@ class Meow_SeoKissRest
 					'message' => 'Missing AI Engine.',
 				], 500 );
 			}else{
-				$ai_suggestion = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $post, $params[ 'field' ] );
+				$ai_suggestion = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $post, $params[ 'field' ] );
 			}
 
 			if (empty($ai_suggestion) || is_null($ai_suggestion)) {
@@ -571,7 +571,7 @@ class Meow_SeoKissRest
 			$search = $params[ 'search' ];
 			$search = str_replace( ' ', '+', $search );
 			
-			$ai_suggestion = Meow_Modules_SeoKiss_Scraping::scrap_bing_request( $search );
+			$ai_suggestion = Meow_Modules_SeoEngine_Scraping::scrap_bing_request( $search );
 
 			preg_match('/title: (.+?), excerpt: (.+?), slug: (.+)/', $ai_suggestion, $matches);
 
@@ -615,7 +615,7 @@ class Meow_SeoKissRest
 				], 404 );
 			}
 	
-			$keywords = get_post_meta( $post->ID, '_seo_kiss_ai_keywords', true );
+			$keywords = get_post_meta( $post->ID, '_seo_engine_ai_keywords', true );
 	
 			return new WP_REST_Response([
 				'success' => true,

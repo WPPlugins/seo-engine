@@ -1,13 +1,13 @@
 <?php
 
-class Meow_Modules_SeoKiss_Ai_Suggestion
+class Meow_Modules_SeoEngine_Ai_Suggestion
 {
     public static function prompt($post, $field, $customContent = null, $max_tokens = 150, $meta_key_seo_title = '_kiss_seo_title', $meta_key_seo_excerpt = '_kiss_seo_excerpt' ){
 
-		$language = get_option( 'seo_kiss_options', null )[ 'seo_kiss_language' ] ?? 'English';
-		$ai_keywords = get_option( 'seo_kiss_options', null )[ 'seo_kiss_ai_keywords' ] ?? false;
+		$language = get_option( 'seo_kiss_options', null )[ 'seo_engine_language' ] ?? 'English';
+		$ai_keywords = get_option( 'seo_kiss_options', null )[ 'seo_engine_ai_keywords' ] ?? false;
 
-		$originalContent = $customContent?? Meow_Modules_SeoKiss_Ai_Suggestion::get_post_sample_context( $post );
+		$originalContent = $customContent?? Meow_Modules_SeoEngine_Ai_Suggestion::get_post_sample_context( $post );
 		$prompt = "";
 		$max_tokens = $max_tokens;
 		$expected_size = 0;
@@ -51,7 +51,7 @@ class Meow_Modules_SeoKiss_Ai_Suggestion
 		}
 
 		if ( $ai_keywords ) {
-			$keywords = get_post_meta( $post->ID, '_seo_kiss_ai_keywords', true );
+			$keywords = get_post_meta( $post->ID, '_seo_engine_ai_keywords', true );
 			if ( !empty( $keywords ) && is_array( $keywords ) ) {
 				$prompt = sprintf( '%s. The user wants this keywords to be what guides your suggestion : %s.', $prompt, implode(', ', $keywords) );
 			}
@@ -66,14 +66,14 @@ class Meow_Modules_SeoKiss_Ai_Suggestion
 		}
 
 		$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'max_tokens' => $max_tokens] );
-		$ai_suggestion = Meow_Modules_SeoKiss_Ai_Suggestion::verify_ai_suggestion( $ai_suggestion, $expected_size, $language );
+		$ai_suggestion = Meow_Modules_SeoEngine_Ai_Suggestion::verify_ai_suggestion( $ai_suggestion, $expected_size, $language );
 
 		return $ai_suggestion;
 	}
 
 	public static function verify_ai_suggestion( $ai_suggestion, $expected_size, $language ) {
 
-		$is_auto_correct_enabled = get_option( 'seo_kiss_options', null )[ 'seo_kiss_ai_auto_correct' ] ?? false;
+		$is_auto_correct_enabled = get_option( 'seo_kiss_options', null )[ 'seo_engine_ai_auto_correct' ] ?? false;
 
 		if ( strlen( $ai_suggestion ) > $expected_size && $expected_size > 0 && $is_auto_correct_enabled) {
 			error_log( "[AI Suggestion] AI Suggestion too long." );

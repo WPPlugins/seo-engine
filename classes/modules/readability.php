@@ -1,6 +1,6 @@
 <?php
 
-class Meow_Modules_SeoKiss_Readability
+class Meow_Modules_SeoEngine_Readability
 {
 
 	function getVowels( $language ) {
@@ -47,7 +47,7 @@ class Meow_Modules_SeoKiss_Readability
 		$word = strtolower( trim( $word ) );
 		if ( strlen( $word ) <= 3 ) { return 1; }
 
-		$language = get_option( 'seo_kiss_options', null )[ 'seo_kiss_language' ] ?? 'English';
+		$language = get_option( 'seo_kiss_options', null )[ 'seo_engine_language' ] ?? 'English';
 
 		$word = preg_replace( '/[^a-z]/is', '', $word );
 		$vowels = $this->getVowels( $language );

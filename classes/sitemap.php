@@ -1,7 +1,7 @@
 <?php
 
 
-class Meow_SeoKissSitemap
+class Meow_SeoEngineSitemap
 {
   private $core = null;
 
@@ -16,7 +16,7 @@ class Meow_SeoKissSitemap
     if ( wp_is_post_revision( $post_id ) || $post->post_status != 'publish' ) {
       return;
     }
-    error_log( '[AI-SEO-KISS] Sitemap was generated automatically.' );
+    error_log( 'AI Engine: Sitemap was generated automatically.' );
     $this->create_sitemap();
   }
 
@@ -29,7 +29,7 @@ class Meow_SeoKissSitemap
     ) );
 
         $sitemap = '<?xml version="1.0" encoding="UTF-8"?>
-    <?xml-stylesheet type="text/xsl" href="' . SEOKISS_URL . '/classes/sitemap-style.xsl"?>
+    <?xml-stylesheet type="text/xsl" href="' . SEOENGINE_URL . '/classes/sitemap-style.xsl"?>
     <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
 
     foreach ( $postsForSitemap as $post ) {

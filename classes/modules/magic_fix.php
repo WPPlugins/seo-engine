@@ -1,5 +1,5 @@
 <?php
-class Meow_Modules_SeoKiss_Magic_Fix
+class Meow_Modules_SeoEngine_Magic_Fix
 {
     private $post = null;
 
@@ -15,7 +15,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 
     function magic_fix_post_not_updated( ){
 		try {
-			// $new_paragraphe = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'magic_fix_post_not_updated' );
+			// $new_paragraphe = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'magic_fix_post_not_updated' );
 
 			// // Convert to block editor format.
 			// $new_paragraphe = sprintf( "<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->", $new_paragraphe );
@@ -58,7 +58,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 
 	function magic_fix_title_missing( ){
 		try{
-			$new_title = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'title' );
+			$new_title = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'title' );
 			$new_title = str_replace( '"' , '', $new_title);
 	
 			return [ 'solution' => 'New Title:' , 'value' => $new_title ];
@@ -86,7 +86,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 
 	function magic_fix_title_seo( ){
 		try{
-			$new_title = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'seo_title' );
+			$new_title = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'seo_title' );
 			$new_title = str_replace( '"' , '', $new_title);
 	
 			return [ 'solution' => 'New SEO Title:' , 'value' => $new_title ];
@@ -111,7 +111,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 
 	function magic_fix_excerpt_missing( ){
 		try{
-			$new_excerpt = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'excerpt' );
+			$new_excerpt = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'excerpt' );
 			$new_excerpt = str_replace( '"' , '', $new_excerpt);
 	
 			return [ 'solution' => 'New Excerpt:' , 'value' => $new_excerpt ];
@@ -139,7 +139,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 	
 	function magic_fix_excerpt_seo_length( ){
 		try{
-			$new_excerpt = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'seo_excerpt' );
+			$new_excerpt = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'seo_excerpt' );
 			$new_excerpt = str_replace( '"' , '', $new_excerpt);
 	
 			return [ 'solution' => 'New SEO Excerpt:' , 'value' => $new_excerpt ];
@@ -163,7 +163,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 
 	function magic_fix_slug_length ( ) {
 		try{
-			$new_slug = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'slug' );
+			$new_slug = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'slug' );
 			$new_slug = str_replace( '"' , '', $new_slug);
 	
 			return [ 'solution' => 'New Slug:' , 'value' => $new_slug ];
@@ -191,7 +191,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 
 	function magic_fix_post_too_short( ) {
 		try{
-			$new_paragraphe = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'magic_fix_post_too_short' );
+			$new_paragraphe = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'magic_fix_post_too_short' );
 
 			// Conver to block editor format.
 			$new_paragraphe = sprintf( "<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->", $new_paragraphe );
@@ -307,7 +307,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 	function magic_fix_links_missing( ){
 		try{
 			// Generate wikipedia links andd a "you might like" paragraphe at the end of the post.
-			$new_paragraphe = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'magic_fix_links_missing' );
+			$new_paragraphe = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'magic_fix_links_missing' );
 
 			// Conver to block editor format.
 			$new_paragraphe = sprintf( "<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->", $new_paragraphe );

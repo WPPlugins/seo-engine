@@ -1,6 +1,6 @@
 <?php
 
-class Meow_SeoKissUI {
+class Meow_SeoEngineUI {
 	private $core = null;
 
 	function __construct( $core ) {

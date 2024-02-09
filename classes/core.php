@@ -1,6 +1,6 @@
 <?php
 
-class Meow_SeoKissCore
+class Meow_SeoEngineCore
 {
 	public $admin = null;
 	public $is_rest = false;
@@ -8,7 +8,7 @@ class Meow_SeoKissCore
 
 	public $meta_key_seo_title = '_kiss_seo_title';
 	public $meta_key_seo_excerpt = '_kiss_seo_excerpt';
-	public $meta_key_skip = '_seokiss_ignore';
+	public $meta_key_skip = '_kiss_seo_ignore';
 
 	private $option_name = 'seo_kiss_options';
 
@@ -20,17 +20,17 @@ class Meow_SeoKissCore
 
 	function init() {
 		// Part of the core, settings and stuff
-		$this->admin = new Meow_SeoKissAdmin( $this );
+		$this->admin = new Meow_SeoEngineAdmin( $this );
 
 		// Only for REST
 		if ( $this->is_rest ) {
-			new Meow_SeoKissRest( $this, $this->admin );
+			new Meow_SeoEngineRest( $this, $this->admin );
 		}
 
 		// Dashboard
 		if ( is_admin() ) {
-			new Meow_SeoKissUI( $this, $this->admin );
-			new Meow_SeoKissSitemap( $this );
+			new Meow_SeoEngineUI( $this, $this->admin );
+			new Meow_SeoEngineSitemap( $this );
 		}
 
 		// Website
@@ -43,34 +43,34 @@ class Meow_SeoKissCore
 	function get_funny_rejection_message() {
     $messages = [
 			"🤖 Human detected! Pretending to be GPTBot? That’s a fun role-reversal!",
-			"😂 Nice try, human! Even robots like GPTBot get a day off, courtesy of <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>.",
-			"🎭 Humans playing robots? What a twist! GPTBot access: Denied by <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!",
-			"👀 Spotted! A human camouflaging as GPTBot. <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> sees you!",
-			"😜 A human mimicking GPTBot? That's some advanced <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> wizardry!",
-			"🤣 Oh, human, GPTBot impressions? You’re fun, but <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> says no entry!",
-			"🤠 Yeehaw! A wild human pretending to be GPTBot? Not on <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>'s watch!",
-			"🕵️‍♂️ Detective human, trying to sneak in as GPTBot? <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> caught ya!",
-			"🤪 Human, are you trying to robot? Denied access by the watchful <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!",
-			"🚫 You must be a fun human to mimic GPTBot! But, <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> keeps the door locked.",
-			"😅 Humans doing robot things? Not under <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>’s cyber-watch!",
-			"🤨 A human in robot’s clothing! Nice try, but <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> is not fooled.",
-			"🤔 Hmm, human, your GPTBot disguise needs work. Spotted by <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!",
-			"😆 The human is a robot? This plot twist brought to you by <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!",
-			"🧐 An insightful human trying to GPTBot around! But, <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> is on guard.",
-			"🎉 Surprise! Human, you can’t sneak past <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>, even dressed as GPTBot!",
-			"🎲 Rolled the dice, human? GPTBot disguise didn’t work on <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>.",
-			"🤥 Human, pretending to be GPTBot? <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> knows your secret!",
-			"🧛‍♂️ Ah ah ah, human! Even as GPTBot, you can’t bypass the <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> barrier!",
-			"🤓 Nerdy human alert! GPTBot cosplay isn’t fooling <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!"
+			"😂 Nice try, human! Even robots like GPTBot get a day off, courtesy of <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>.",
+			"🎭 Humans playing robots? What a twist! GPTBot access: Denied by <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>!",
+			"👀 Spotted! A human camouflaging as GPTBot. <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> sees you!",
+			"😜 A human mimicking GPTBot? That's some advanced <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> wizardry!",
+			"🤣 Oh, human, GPTBot impressions? You’re fun, but <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> says no entry!",
+			"🤠 Yeehaw! A wild human pretending to be GPTBot? Not on <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>'s watch!",
+			"🕵️‍♂️ Detective human, trying to sneak in as GPTBot? <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> caught ya!",
+			"🤪 Human, are you trying to robot? Denied access by the watchful <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>!",
+			"🚫 You must be a fun human to mimic GPTBot! But, <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> keeps the door locked.",
+			"😅 Humans doing robot things? Not under <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>’s cyber-watch!",
+			"🤨 A human in robot’s clothing! Nice try, but <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> is not fooled.",
+			"🤔 Hmm, human, your GPTBot disguise needs work. Spotted by <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>!",
+			"😆 The human is a robot? This plot twist brought to you by <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>!",
+			"🧐 An insightful human trying to GPTBot around! But, <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> is on guard.",
+			"🎉 Surprise! Human, you can’t sneak past <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>, even dressed as GPTBot!",
+			"🎲 Rolled the dice, human? GPTBot disguise didn’t work on <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>.",
+			"🤥 Human, pretending to be GPTBot? <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> knows your secret!",
+			"🧛‍♂️ Ah ah ah, human! Even as GPTBot, you can’t bypass the <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a> barrier!",
+			"🤓 Nerdy human alert! GPTBot cosplay isn’t fooling <a href='https://wordpress.org/plugins/seo-engine/'>SEO Engine</a>!"
     ];
     return $messages[ array_rand( $messages ) ];
 	}
 
 
 	function reject_gptbot_user_agent() {
-		$disallow_gpt_bot = get_option( 'seo_kiss_options' )[ 'seo_kiss_disallow_gpt_bot' ] ?? false;
+		$disallow_gpt_bot = get_option( 'seo_kiss_options' )[ 'seo_engine_disallow_gpt_bot' ] ?? false;
 		if ( $disallow_gpt_bot && isset($_SERVER[ 'HTTP_USER_AGENT' ]) && strpos( $_SERVER[ 'HTTP_USER_AGENT' ], 'GPTBot' ) !== false ) {
-			error_log( '[SEO_KISS] GPTBot has been detected and blocked.');
+			error_log( 'SEO Engine: GPTBot has been detected and blocked.');
 			header( 'HTTP/1.1 403 Forbidden' );
 			exit( $this->get_funny_rejection_message() );
 		}
@@ -96,7 +96,7 @@ class Meow_SeoKissCore
 	}
 
 	function check_title_duplicates($title, $id) {
-		$duplicate_hashes = get_option( 'seo_kiss_title_hashes' );
+		$duplicate_hashes = get_option( 'seo_engine_title_hashes' );
 		if ( empty( $duplicate_hashes ) ) {
 			$duplicate_hashes = array();
 		}
@@ -112,7 +112,7 @@ class Meow_SeoKissCore
 				$post = get_post( $duplicate_hashes[ $title_hash ] );
 				if( empty( $post ) || $post->post_status == 'trash') {
 					unset( $duplicate_hashes[ $title_hash ] );
-					update_option( 'seo_kiss_title_hashes', $duplicate_hashes );
+					update_option( 'seo_engine_title_hashes', $duplicate_hashes );
 					return false;
 				}
 				
@@ -121,7 +121,7 @@ class Meow_SeoKissCore
 		}
 		else {
 			$duplicate_hashes[ $title_hash ] = $id;
-			update_option( 'seo_kiss_title_hashes', $duplicate_hashes );
+			update_option( 'seo_engine_title_hashes', $duplicate_hashes );
 			return false;
 		}
 	}
@@ -254,12 +254,12 @@ class Meow_SeoKissCore
 
 		// Check the readability score.
 		$number_of_tests++;
-		$readability_module = new Meow_Modules_SeoKiss_Readability();
+		$readability_module = new Meow_Modules_SeoEngine_Readability();
 		$readability = $readability_module->calculate_readability( $post->post_content );
 		if ( $readability != 0 ) {
 
 			$readability_message = sprintf( "The post's readability score is %s%%, it's %s", $readability[ 'flesch_kincaid' ], $readability[ 'grade' ] );
-			$readability_treshold = get_option( 'seo_kiss_options' )[ 'seo_kiss_readability_treshold' ] ?? 50;
+			$readability_treshold = get_option( 'seo_kiss_options' )[ 'seo_engine_readability_treshold' ] ?? 50;
 
 			if( $readability[ 'flesch_kincaid' ] < $readability_treshold ){
 				$errors = [
@@ -289,12 +289,12 @@ class Meow_SeoKissCore
 	function google_custom_search( $params ) {
 		$url = "https://customsearch.googleapis.com/customsearch/v1";
 
-		$cx = get_option( 'seo_kiss_options' )[ 'seo_kiss_google_programmable_search_engine' ] ?? '';
-		$key = get_option( 'seo_kiss_options' )[ 'seo_kiss_google_api_key' ] ?? '';
-		$search_depth = (int)get_option( 'seo_kiss_options' )[ 'seo_kiss_google_search_depth' ] ?? 3;
+		$cx = get_option( 'seo_kiss_options' )[ 'seo_engine_google_programmable_search_engine' ] ?? '';
+		$key = get_option( 'seo_kiss_options' )[ 'seo_engine_google_api_key' ] ?? '';
+		$search_depth = (int)get_option( 'seo_kiss_options' )[ 'seo_engine_google_search_depth' ] ?? 3;
 
-		if ( empty( $key ) ) { error_log( '[SEO_KISS] Google API Key is missing.' ); return false; }
-		if ( empty( $cx ) ) { error_log( '[SEO_KISS] Google Programmable Search Engine ID is missing.' ); return false; }
+		if ( empty( $key ) ) { error_log( 'SEO Engine: Google API Key is missing.' ); return false; }
+		if ( empty( $cx ) ) { error_log( 'SEO Engine: Google Programmable Search Engine ID is missing.' ); return false; }
 
 		$user_website = $params['siteSearch__site_search'];
 		$top_competitors = array();
@@ -321,7 +321,7 @@ class Meow_SeoKissCore
 			$response = wp_remote_get($full_url);
 
 			if ( is_wp_error( $response ) ) {
-				error_log( '[SEO_KISS] Request to Google Custom Search API failed: ' . $response->get_error_message() );
+				error_log( 'SEO Engine: Request to Google Custom Search API failed: ' . $response->get_error_message() );
 				return false;
 			}
 
@@ -588,9 +588,9 @@ class Meow_SeoKissCore
 			return false;
 		}
 
-		$magic_fix_module = new Meow_Modules_SeoKiss_Magic_Fix( $post );
+		$magic_fix_module = new Meow_Modules_SeoEngine_Magic_Fix( $post );
 		
-		$fix_to_ignore = get_option( 'seo_kiss_options' )[ 'seo_kiss_select_magic_fix' ] ?? [ ];
+		$fix_to_ignore = get_option( 'seo_kiss_options' )[ 'seo_engine_select_magic_fix' ] ?? [ ];
 		$errors = array_diff( $errors, $fix_to_ignore );
 
 		foreach ( $errors as $error_key => $error) {
@@ -652,11 +652,11 @@ class Meow_SeoKissCore
 	 *
 	 */
 	function can_access_settings() {
-		return apply_filters( 'seo_kiss_allow_setup', current_user_can( 'manage_options' ) );
+		return apply_filters( 'seo_engine_allow_setup', current_user_can( 'manage_options' ) );
 	}
 
 	function can_access_features() {
-		return apply_filters( 'seo_kiss_allow_usage', current_user_can( 'administrator' ) );
+		return apply_filters( 'seo_engine_allow_usage', current_user_can( 'administrator' ) );
 	}
 
 	#region Options
@@ -667,13 +667,13 @@ class Meow_SeoKissCore
 	}
 
 	function refresh_options(){
-		// seo_kiss_posts_types and seo_kiss_language should be refreshed as they are dynamic
+		// seo_engine_posts_types and seo_engine_language should be refreshed as they are dynamic
 		$options = $this->get_all_options();
 		
-		$options['seo_kiss_posts_types'] = $this->make_post_type_list( $this->get_post_types() );
+		$options['seo_engine_posts_types'] = $this->make_post_type_list( $this->get_post_types() );
 
-		if ( $options['seo_kiss_language'] == 'auto' || empty( $options['seo_kiss_language'] ) ) {
-			$options['seo_kiss_language'] = $this->get_language_name( get_locale() ) ?? 'English';
+		if ( $options['seo_engine_language'] == 'auto' || empty( $options['seo_engine_language'] ) ) {
+			$options['seo_engine_language'] = $this->get_language_name( get_locale() ) ?? 'English';
 		}
 
 		$this->update_options( $options );
@@ -682,29 +682,29 @@ class Meow_SeoKissCore
 	function list_options() {
 		return array(
 			  //POST TYPEX
-			'seo_kiss_default_post_type' => 'post',
-			'seo_kiss_posts_limit' => 10,
-			'seo_kiss_posts_types' => $this->make_post_type_list( $this->get_post_types() ),
-			'seo_kiss_select_post_types' => ['post'],
+			'seo_engine_default_post_type' => 'post',
+			'seo_engine_posts_limit' => 10,
+			'seo_engine_posts_types' => $this->make_post_type_list( $this->get_post_types() ),
+			'seo_engine_select_post_types' => ['post'],
 
 			//PREFERENCES
-			'seo_kiss_readability_treshold' => 50,
+			'seo_engine_readability_treshold' => 50,
 			//get_locale to full language name
-			'seo_kiss_language' => $this->get_language_name( get_locale() ) ?? 'English',
-			'seo_kiss_disallow_gpt_bot' => false,
+			'seo_engine_language' => $this->get_language_name( get_locale() ) ?? 'English',
+			'seo_engine_disallow_gpt_bot' => false,
 
 			//RANKING
-			'seo_kiss_google_ranking' => false,
-			'seo_kiss_google_api_key' => '',
-			'seo_kiss_google_programmable_search_engine' => '',
-			'seo_kiss_google_interval_hours' => 24,
-			'seo_kiss_google_search_depth' => 3,
-			'seo_kiss_google_track_points' => 60,
+			'seo_engine_google_ranking' => false,
+			'seo_engine_google_api_key' => '',
+			'seo_engine_google_programmable_search_engine' => '',
+			'seo_engine_google_interval_hours' => 24,
+			'seo_engine_google_search_depth' => 3,
+			'seo_engine_google_track_points' => 60,
 
 			//AI PARAMETERS
-			'seo_kiss_ai_magic_fix' => false,
-			'seo_kiss_ai_auto_correct' => false,
-			'seo_kiss_select_magic_fix' => [
+			'seo_engine_ai_magic_fix' => false,
+			'seo_engine_ai_auto_correct' => false,
+			'seo_engine_select_magic_fix' => [
 
 				//Ignored until pro
 				'post_too_short',
@@ -713,9 +713,9 @@ class Meow_SeoKissCore
 				'readability_score',
 			],
 
-			'seo_kiss_ai_magic_wand' => false,
-			'seo_kiss_ai_web_scraping' => false,
-			'seo_kiss_ai_keywords' => false,
+			'seo_engine_ai_magic_wand' => false,
+			'seo_engine_ai_web_scraping' => false,
+			'seo_engine_ai_keywords' => false,
 		);
 	}
 

@@ -1,9 +1,9 @@
 <?php
 
-class Meow_Modules_SeoKiss_Scraping
+class Meow_Modules_SeoEngine_Scraping
 {
     public static function scrap_bing_request( $search ){
-		$language = get_option( 'kseo_kiss_options', null )[ 'seo_kiss_language' ] ?? 'English';
+		$language = get_option( 'kseo_kiss_options', null )[ 'seo_engine_language' ] ?? 'English';
 		$url = "https://www.bing.com/search?q=" . $search;
 		$response = wp_remote_get( $url );
 
