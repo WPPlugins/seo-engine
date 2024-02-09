@@ -4,7 +4,7 @@ Tags: seo, simple, easy, google, optimization, clean
 Donate link: https://meowapps.com/donation/
 Requires at least: 4.9
 Tested up to: 6.1
-Stable tag: 0.0.3
+Stable tag: 0.0.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -41,7 +41,7 @@ Nothing yet.
 
 == Changelog ==
 
-= 0.0.3 (2023/02/09) =
+= 0.0.4 (2023/02/16) =
 * Add: We can now ignore/skip certain posts.
 * Info: This is the only SEO plugin that I am using on all my websites; it does what we need the most, it's simple, doesn't impact the performance. WHat else? You tell me :) Maybe you'll need some added features (and AI will come soon to it). Don't hesitate to leave a little review for it here [here](https://wordpress.org/support/plugin/seo-kiss/reviews/#new-post).
 
