@@ -95,6 +95,11 @@ class Meow_SeoKissRest
 	//#region Update Options
 
 	function rest_settings_list() {
+
+		// Actually refresh dynamic options (related to Wordpress' settings).
+		$this->core->refresh_options();
+
+
 		return new WP_REST_Response( [
 			'success' => true,
 			'options' => $this->core->get_all_options()

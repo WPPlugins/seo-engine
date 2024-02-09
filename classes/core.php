@@ -86,9 +86,9 @@ class Meow_SeoKissCore
 		$list = [];
 		foreach ( $post_types as $post_type ) {
 			$posttype_obj = get_post_type_object( $post_type );
-			if ( empty( $posttype_obj ) ) continue;
+			if ( empty( $posttype_obj ) ) {continue;}
 			$label = get_post_type_object( $post_type )->label;
-			if ( !$label ) continue;
+			if ( !$label ) {continue;}
 
 			$list[$post_type] = $label;
 		}
@@ -545,6 +545,16 @@ class Meow_SeoKissCore
 	function get_option( $option, $default = null ) {
 		$options = $this->get_all_options();
 		return $options[$option] ?? $default;
+	}
+
+	function refresh_options(){
+		// seo_kiss_posts_types and seo_kiss_language should be refreshed as they are dynamic
+		$options = $this->get_all_options();
+		
+		$options['seo_kiss_posts_types'] = $this->make_post_type_list( $this->get_post_types() );
+		$options['seo_kiss_language'] = $this->get_language_name( get_locale() ) ?? 'English';
+
+		$this->update_options( $options );
 	}
 
 	function list_options() {

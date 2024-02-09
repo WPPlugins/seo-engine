@@ -52,7 +52,9 @@ class Meow_Modules_SeoKiss_Ai_Suggestion
 
 		if ( $ai_keywords ) {
 			$keywords = get_post_meta( $post->ID, '_seo_kiss_ai_keywords', true );
-			$prompt = sprintf( '%s. The user wants this keywords to be what guides your suggestion : %s.', $prompt, implode(', ', $keywords) );
+			if ( !empty( $keywords ) && is_array( $keywords ) ) {
+				$prompt = sprintf( '%s. The user wants this keywords to be what guides your suggestion : %s.', $prompt, implode(', ', $keywords) );
+			}
 		}
 
 		$prompt = sprintf( '%s (Respond in "%s")', $prompt, $language );

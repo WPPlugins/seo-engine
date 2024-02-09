@@ -3,8 +3,8 @@ Contributors: TigrouMeow
 Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
-Tested up to: 6.3.1
-Stable tag: 0.1.4
+Tested up to: 6.3.2
+Stable tag: 0.1.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -25,6 +25,7 @@ Here is what AI-SEO KISS does for you:
 - Easily override meta titles and descriptions with a user-friendly UI
 - Update standard titles and descriptions as needed
 - Conveniently generates a sitemap.xml file for you
+- Avoid that the GPTBot (OpenAI) uses your content to train their models
 - Need a bit more? Let me know.
 
 == The SEO Checklist ==
@@ -56,9 +57,14 @@ Nothing yet.
 
 == Changelog ==
 
+= 0.1.5 (2023/10/23) =
+* Fix: Refresh dynamic values upon refreshing settings, including custom post types and language.
+* Update: Replaced deprecated NekoModal buttons for compatibility.
+* Misc: Removed testing logs for cleaner codebase.
+* Info: AI-SEO KISS works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
+
 = 0.1.4 (2023/10/03) =
 * Add: New feature to block the GPTBot, which is the OpenAI bot. This way, you can make sure your content is not used by OpenAI to train their models.
-* Info: AI-SEO KISS works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
 
 = 0.1.3 (2023/10/02) =
 * Add: Keywords for Posts. They will be reused by the AI for various purposes.
