@@ -37,6 +37,43 @@ class Meow_SeoKissCore
 		//add_filter( 'wp_title', [ $this, 'render_title' ], 10, 2 );
 		add_filter( 'pre_get_document_title', [ $this, 'render_title' ], 99, 1 );
 		add_action( 'wp_head', [ $this, 'render_description' ], 99, 0 );
+		add_action( 'init', [ $this, 'reject_gptbot_user_agent' ], 99, 0 );
+	}
+
+	function get_funny_rejection_message() {
+    $messages = [
+			"🤖 Human detected! Pretending to be GPTBot? That’s a fun role-reversal!",
+			"😂 Nice try, human! Even robots like GPTBot get a day off, courtesy of <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>.",
+			"🎭 Humans playing robots? What a twist! GPTBot access: Denied by <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!",
+			"👀 Spotted! A human camouflaging as GPTBot. <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> sees you!",
+			"😜 A human mimicking GPTBot? That's some advanced <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> wizardry!",
+			"🤣 Oh, human, GPTBot impressions? You’re fun, but <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> says no entry!",
+			"🤠 Yeehaw! A wild human pretending to be GPTBot? Not on <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>'s watch!",
+			"🕵️‍♂️ Detective human, trying to sneak in as GPTBot? <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> caught ya!",
+			"🤪 Human, are you trying to robot? Denied access by the watchful <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!",
+			"🚫 You must be a fun human to mimic GPTBot! But, <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> keeps the door locked.",
+			"😅 Humans doing robot things? Not under <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>’s cyber-watch!",
+			"🤨 A human in robot’s clothing! Nice try, but <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> is not fooled.",
+			"🤔 Hmm, human, your GPTBot disguise needs work. Spotted by <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!",
+			"😆 The human is a robot? This plot twist brought to you by <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!",
+			"🧐 An insightful human trying to GPTBot around! But, <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> is on guard.",
+			"🎉 Surprise! Human, you can’t sneak past <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>, even dressed as GPTBot!",
+			"🎲 Rolled the dice, human? GPTBot disguise didn’t work on <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>.",
+			"🤥 Human, pretending to be GPTBot? <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> knows your secret!",
+			"🧛‍♂️ Ah ah ah, human! Even as GPTBot, you can’t bypass the <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a> barrier!",
+			"🤓 Nerdy human alert! GPTBot cosplay isn’t fooling <a href='https://wordpress.org/plugins/seo-kiss/'>AI-SEO KISS</a>!"
+    ];
+    return $messages[ array_rand( $messages ) ];
+	}
+
+
+	function reject_gptbot_user_agent() {
+		$disallow_gpt_bot = get_option( 'seo_kiss_options' )[ 'seo_kiss_disallow_gpt_bot' ] ?? false;
+		if ( $disallow_gpt_bot && isset($_SERVER[ 'HTTP_USER_AGENT' ]) && strpos( $_SERVER[ 'HTTP_USER_AGENT' ], 'GPTBot' ) !== false ) {
+			error_log( '[SEO_KISS] GPTBot has been detected and blocked.');
+			header( 'HTTP/1.1 403 Forbidden' );
+			exit( $this->get_funny_rejection_message() );
+		}
 	}
 
 	function get_post_types() {
@@ -522,6 +559,7 @@ class Meow_SeoKissCore
 			'seo_kiss_readability_treshold' => 50,
 			//get_locale to full language name
 			'seo_kiss_language' => $this->get_language_name( get_locale() ) ?? 'English',
+			'seo_kiss_disallow_gpt_bot' => false,
 
 
 			//AI PARAMETERS

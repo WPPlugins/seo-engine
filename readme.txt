@@ -4,7 +4,7 @@ Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.3.1
-Stable tag: 0.1.3
+Stable tag: 0.1.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -56,9 +56,12 @@ Nothing yet.
 
 == Changelog ==
 
+= 0.1.4 (2023/10/03) =
+* Add: New feature to block the GPTBot, which is the OpenAI bot. This way, you can make sure your content is not used by OpenAI to train their models.
+* Info: AI-SEO KISS works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
+
 = 0.1.3 (2023/10/02) =
 * Add: Keywords for Posts. They will be reused by the AI for various purposes.
-* Info: AI-SEO KISS works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
 
 = 0.1.2 (2023/09/22) =
 * Add: Sitemap feature.

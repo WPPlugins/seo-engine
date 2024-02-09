@@ -4,6 +4,7 @@ if ( class_exists( 'MeowPro_SeoKissCore' ) && class_exists( 'Meow_SeoKissCore' )
 	function seo_kiss_thanks_admin_notices() {
 		echo '<div class="error"><p>' . __( 'Thanks for installing the Pro version of SEO Kiss :) However, the free version is still enabled. Please disable or uninstall it.', 'media-cleaner' ) . '</p></div>';
 	}
+ 
 	add_action( 'admin_notices', 'seo_kiss_thanks_admin_notices' );
 	return;
 }
