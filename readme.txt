@@ -4,27 +4,28 @@ Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 4.9
 Tested up to: 6.2
-Stable tag: 0.0.7
+Stable tag: 0.0.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-SEO for AI-Powered Searches. As AI becomes the main player in search technology, AI-SEO KISS makes it easier for you to adjust by taking away old SEO troubles and letting you create great content for the AI age.
+SEO for AI-Driven Search. As AI takes the lead in search technology, AI-SEO KISS helps you adapt to this evolution by removing traditional SEO hassles and empowering you to create outstanding content for the AI era. Keep it simple stupid, for the win!
 
 == Description ==
 
-AI-SEO KISS makes optimization simpler by targeting important aspects like titles, descriptions, permalinks, and more. There's no need for expert SEO skills - this plugin smooths out the process, letting you focus on crafting high-quality content. Seriously, stop wasting time and money on SEO and burdening your website with bulky plugins. Concentrate on your content and let AI handle the rest. Prepare your content for the future and put the past behind you.
+AI-SEO KISS makes optimization simpler by targeting important aspects like titles, descriptions, permalinks, and more. There's no need for expert SEO skills - this plugin smooths out the process, letting you focus on crafting high-quality content. Stop wasting time and money on SEO and burdening your website with bulky plugins. Make sure your website appeals to both humans and AI bots! 🎵
 
-KISS stands for "Keep It Simple, Stupid" – a humorous reminder to avoid unnecessary complexity. The idea is that sometimes, the simplest solutions are the most effective.
+KISS stands for "Keep It Simple, Stupid" – a humorous reminder to avoid unnecessary complexity. The idea is that sometimes, the simplest solutions are the most effective. 
 
 == Features ==
 
-Experience simplicity at its finest:
+Here is what AI-SEO KISS does for you:
 
 - Automatically create meta titles and descriptions
 - Use the default format {TITLE} | {SITENAME} for meta titles
 - Easily override meta titles and descriptions with a user-friendly UI
 - Update standard titles and descriptions as needed
 - Conveniently generates a sitemap.xml file for you
+- Need a bit more? Let me know.
 
 == The SEO Checklist ==
 
@@ -55,7 +56,7 @@ Nothing yet.
 
 == Changelog ==
 
-= 0.0.7 (2023/04/06) =
+= 0.0.8 (2023/04/06) =
 * Update: Improved UI.
 * Fix: Handle better the tags, categories, blog page, etc.
 

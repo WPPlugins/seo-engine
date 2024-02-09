@@ -145,6 +145,7 @@ class Meow_SeoKissCore
 	}
 
 	function build_title( $post, $title = "" ) {
+		$override = false;
 		if ( is_category() ) {
 			$title = single_cat_title( '', false );
 		}
@@ -168,10 +169,18 @@ class Meow_SeoKissCore
 		}
 		else if ( !empty( $post ) ) {
 			$seo_title = get_post_meta( $post->ID, $this->meta_key_seo_title, true );
-			$title = !empty( $seo_title ) ? $seo_title : get_the_title( $post->ID );
+			if ( !empty( $seo_title ) ) {
+				$override = true;
+				$title = $seo_title;
+			}
+			else {
+				$title = get_the_title( $post->ID );
+			}
 		}
 		$title = trim( strip_tags( $title ) );
-		$title = trim( $title ) . " | " . trim( get_bloginfo( 'name' ) );
+		if ( !$override ) {
+			$title = $title . " | " . trim( get_bloginfo( 'name' ) );
+		}
 		$title = html_entity_decode( $title );
 		return $title;
 	}
