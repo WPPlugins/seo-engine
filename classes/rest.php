@@ -42,6 +42,11 @@ class Meow_SeoKissRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_update_post' )
 			) );
+			register_rest_route( $this->namespace, '/update_skip_option', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_update_skip_option' )
+			) );
 		}
 		catch (Exception $e) {
 			var_dump($e);
@@ -160,6 +165,25 @@ class Meow_SeoKissRest
 		if ( $seo_excerpt !== null ) {
 			$this->update_or_delete_post_meta( $post_id, $this->core->meta_key_seo_excerpt, $seo_excerpt );
 		}
+
+		return new WP_REST_Response( [
+			'success' => true,
+		], 200 );
+	}
+
+	function rest_update_skip_option( $request ) {
+		$params = $request->get_json_params();
+		// Validation
+		if ( !isset( $params['id'] ) || !isset( $params['skip'] )) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => 'Missing some parameters. Required: id and skip.',
+			], 200 );
+		}
+
+		$post_id = $params['id'];
+		$skip = boolVal( $params['skip'] );
+		$this->update_or_delete_post_meta( $post_id, $this->core->meta_key_skip, $skip );
 
 		return new WP_REST_Response( [
 			'success' => true,

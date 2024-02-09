@@ -8,12 +8,12 @@ class Meow_SeoKissCore
 
 	public $meta_key_seo_title = '_kiss_seo_title';
 	public $meta_key_seo_excerpt = '_kiss_seo_excerpt';
+	public $meta_key_skip = '_seokiss_ignore';
 
 	public function __construct() {
 		$this->site_url = get_site_url();
 		$this->is_rest = MeowCommon_Helpers::is_rest();
 		add_action( 'plugins_loaded', array( $this, 'init' ) );
-		
 	}
 
 	function init() {
@@ -45,6 +45,8 @@ class Meow_SeoKissCore
 	function make_post_type_list( $post_types ) {
 		$list = [];
 		foreach ( $post_types as $post_type ) {
+			$posttype_obj = get_post_type_object( $post_type );
+			if ( empty( $posttype_obj ) ) continue;
 			$label = get_post_type_object( $post_type )->label;
 			if ( !$label ) continue;
 
@@ -55,6 +57,9 @@ class Meow_SeoKissCore
 
 	// Decides whether or not the post is SEO-friendly or not.
 	function calculate_seo_score( $post ) {
+		if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+			return [ 'status' => 'skip', 'message' => 'Skip configured.' ];
+		}
 
 		// Must have a title.
 		if ( empty( $post->post_title ) ) {
@@ -105,6 +110,10 @@ class Meow_SeoKissCore
 	}
 
 	function build_excerpt( $post ) {
+		if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+			return null;
+		}
+
 		$seo_excerpt = get_post_meta( $post->ID, $this->meta_key_seo_excerpt, true );
 
 		// SEO Excerpt ? Let's use it.
@@ -127,6 +136,10 @@ class Meow_SeoKissCore
 	}
 
 	function build_title( $post ) {
+		if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+			return null;
+		}
+
 		$seo_title = get_post_meta( $post->ID, $this->meta_key_seo_title, true );
 
 		// SEO Title ? Let's use it.
@@ -141,7 +154,7 @@ class Meow_SeoKissCore
 
 	function render_title( $title ) {
 		global $post;
-		if ( is_feed() || empty( $post ) ) {
+		if ( is_feed() || empty( $post ) || get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
 			return $title;
 		}
 		$title = $this->build_title( $post );
@@ -150,7 +163,7 @@ class Meow_SeoKissCore
 
 	function render_description() {
 		global $post;
-		if ( is_feed() || empty( $post ) ) {
+		if ( is_feed() || empty( $post ) || get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
 			return;
 		}
 		$excerpt = $this->build_excerpt( $post );
