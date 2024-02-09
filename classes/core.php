@@ -32,8 +32,8 @@ class Meow_SeoKissCore
 
 		// Website
 		//add_filter( 'wp_title', [ $this, 'render_title' ], 10, 2 );
-		add_filter( 'pre_get_document_title', [ $this, 'render_title' ], 10, 1 );
-		add_action( 'wp_head', [ $this, 'render_description' ], 10, 0 );
+		add_filter( 'pre_get_document_title', [ $this, 'render_title' ], 99, 1 );
+		add_action( 'wp_head', [ $this, 'render_description' ], 99, 0 );
 	}
 
 	function get_post_types() {
@@ -104,73 +104,76 @@ class Meow_SeoKissCore
 		return [ 'status' => 'ok' ];
 	}
 
-	function remove_block_gutenberg( $content, $blockname ) {
-		$blockname = str_replace('/', '\/',preg_quote($blockname));
-		return preg_replace('/\<\!\-\- ' . $blockname . '[^)]+\/' . $blockname . ' \-\-\>/', '', $content);
-	}
-
-	function build_excerpt( $post ) {
-		// if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
-		// 	return null;
-		// }
-
-		$seo_excerpt = get_post_meta( $post->ID, $this->meta_key_seo_excerpt, true );
-		if ( !empty( $seo_excerpt ) ) {
-			return $seo_excerpt;
+	function build_excerpt( $post, $excerpt = "" ) {
+		if ( is_category() ) {
+			$excerpt = category_description();
 		}
-
-		// Otherwise, let's use the excerpt, and if it doesn't exist, let's use the content.
-		$excerpt = $post->post_excerpt;
-		// if ( empty( $excerpt ) ) {
-		// 	$excerpt = $post->post_content;
-		// 	$excerpt = strip_shortcodes( $excerpt );
-		// 	$excerpt = do_shortcode( $excerpt );
-		// 	$excerpt = apply_filters( 'the_content', $excerpt );
-		// 	$excerpt = str_replace( ']]>', ']]&gt;', $excerpt );
-		// 	$excerpt = wp_trim_words( $excerpt, apply_filters( 'excerpt_length', 55 ),
-		// 		apply_filters( 'excerpt_more', ' ' . '[&hellip;]' ) );
-		// }
+		else if ( is_tag() ) {
+			$excerpt = tag_description();
+		}
+		else if ( is_author() ) {
+			$excerpt = get_the_author_meta( 'description' );
+		}
+		else if ( is_search() ) {
+			$excerpt = get_search_query();
+		}
+		else if ( is_404() ) {
+			$excerpt = '404';
+		}
+		else if ( is_home() ) {
+			$excerpt = get_the_excerpt( get_option( 'page_for_posts' ) );
+		}
+		else if ( is_archive() ) {
+			$excerpt = get_the_archive_description();
+		}
+		else if ( !empty( $post ) ) {
+			$seo_excerpt = get_post_meta( $post->ID, $this->meta_key_seo_excerpt, true );
+			$excerpt = !empty( $seo_excerpt ) ? $seo_excerpt : get_the_excerpt( $post->ID );
+		}
 		return $excerpt;
 	}
 
-	function build_title( $post ) {
-		// if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
-		// 	return null;
-		// }
-
-		$seo_title = get_post_meta( $post->ID, $this->meta_key_seo_title, true );
-
-		// SEO Title ? Let's use it.
-		if ( !empty( $seo_title ) ) {
-			return $seo_title;
+	function build_title( $post, $title = "" ) {
+		if ( is_category() ) {
+			$title = single_cat_title( '', false );
 		}
-		
-		// Otherwise ? Title + website name.
-		$title = trim( $post->post_title ) . " | " . trim( get_bloginfo( 'name' ) );
+		else if ( is_tag() ) {
+			$title = single_tag_title( '', false );
+		}
+		else if ( is_author() ) {
+			$title = get_the_author();
+		}
+		else if ( is_search() ) {
+			$title = get_search_query();
+		}
+		else if ( is_404() ) {
+			$title = '404';
+		}
+		else if ( is_home() ) {
+			$title = get_the_title( get_option( 'page_for_posts' ) );
+		}
+		else if ( is_archive() ) {
+			$title = get_the_archive_title();
+		}
+		else if ( !empty( $post ) ) {
+			$seo_title = get_post_meta( $post->ID, $this->meta_key_seo_title, true );
+			$title = !empty( $seo_title ) ? $seo_title : get_the_title( $post->ID );
+		}
+		$title = trim( strip_tags( $title ) );
+		$title = trim( $title ) . " | " . trim( get_bloginfo( 'name' ) );
 		return $title;
 	}
 
 	function render_title( $title ) {
 		global $post;
-		if ( is_feed() || empty( $post ) ) {
-			return $title;
-		}
-		// if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
-		// 	return null;
-		// }
-		$title = $this->build_title( $post );
+		$title = $this->build_title( $post, $title );
 		return esc_html( $title );
 	}
 
 	function render_description() {
 		global $post;
-		if ( is_feed() || empty( $post ) ) {
-			return;
-		}
-		// if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
-		// 	return null;
-		// }
 		$excerpt = $this->build_excerpt( $post );
+		$excerpt = trim( strip_tags( $excerpt ) );
 		echo '<meta name="description" content="' . esc_html( $excerpt ) . '" />';
 	}
 

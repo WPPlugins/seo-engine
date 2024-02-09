@@ -4,15 +4,27 @@ Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 4.9
 Tested up to: 6.2
-Stable tag: 0.0.5
+Stable tag: 0.0.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-SEO for AI-Driven Search. As AI takes the lead in search technology, AI-SEO KISS helps you adapt to this evolution by removing traditional SEO hassles and empowering you to create outstanding content for the AI era. Keep it simple stupid, for the win!
+SEO for AI-Powered Searches. As AI becomes the main player in search technology, AI-SEO KISS makes it easier for you to adjust by taking away old SEO troubles and letting you create great content for the AI age.
 
 == Description ==
 
-Effortless SEO with the KISS Principle! AI-SEO KISS simplifies your optimization process by focusing on key factors like titles, descriptions, permalinks, etc. No need for advanced SEO knowledge - this plugin streamlines the process, allowing you to concentrate on creating top-notch content. Really: stop losing your time and money on SEO and slowing-down your website with heavy plugins. It's time to focus on your content and let AI do the rest. Get your content ready for future, and leave the past behind.
+AI-SEO KISS makes optimization simpler by targeting important aspects like titles, descriptions, permalinks, and more. There's no need for expert SEO skills - this plugin smooths out the process, letting you focus on crafting high-quality content. Seriously, stop wasting time and money on SEO and burdening your website with bulky plugins. Concentrate on your content and let AI handle the rest. Prepare your content for the future and put the past behind you.
+
+KISS stands for "Keep It Simple, Stupid" – a humorous reminder to avoid unnecessary complexity. The idea is that sometimes, the simplest solutions are the most effective.
+
+== Features ==
+
+Experience simplicity at its finest:
+
+- Automatically create meta titles and descriptions
+- Use the default format {TITLE} | {SITENAME} for meta titles
+- Easily override meta titles and descriptions with a user-friendly UI
+- Update standard titles and descriptions as needed
+- Conveniently generates a sitemap.xml file for you
 
 == The SEO Checklist ==
 
@@ -43,8 +55,12 @@ Nothing yet.
 
 == Changelog ==
 
+= 0.0.6 (2023/04/06) =
+* Update: Improved UI.
+* Fix: Handle better the tags, categories, blog page, etc.
+
 = 0.0.5 (2023/03/28) =
-* Add: Better UI.
+* Update: Better UI.
 * Update: Renamed in AI-SEO KISS, as the goal of this plugin is to help you adapt to the AI era.
 
 = 0.0.4 (2023/02/16) =
