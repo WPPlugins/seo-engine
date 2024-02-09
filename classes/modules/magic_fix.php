@@ -231,32 +231,33 @@ class Meow_Modules_SeoKiss_Magic_Fix
 				return [ 'solution' => '❌ No images with missing alt text were found.' , 'value' => '' ];
 			}
 
-			foreach ( $images as $image ) {
+			foreach ( $images as $index => $image ) {
 				if ( in_array( $image[ 'src' ], $images_no_alt_text ) ) {
 					$attachment_id = attachment_url_to_postid( $image[ 'src' ] );
 
 					if ( $attachment_id == 0 ) {
-						$new_alt_texts[ 'Media Not Found ' . $not_found_count ] = '❌ The image was not found.';
-						$not_found_count++;
+						// $new_alt_texts[ 'Media Not Found ' . $not_found_count ] = '❌ The image was not found.';
+						// $not_found_count++;
 						continue;
 					}
 
 					// Verify that the image doesn't already have an alt text.
 					if ( !empty( get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) ) ) {
-						$new_alt_texts[ 'Media ID ' . $attachment_id ] = '❌ The image already has an alt text in media library.';
+						// $new_alt_texts[ 'Media ID ' . $attachment_id ] = '❌ The image already has an alt text in media library.';
 						continue;
 					}
 
-					$new_alt_text = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'magic_fix_images_missing_alt_text', $image[ 'text' ] );
-					$new_alt_text = trim( strip_tags( $new_alt_text ) );
-					$new_alt_text = html_entity_decode( $new_alt_text );
-					$new_alt_text = str_replace( '"' , '', $new_alt_text);
+					// $new_alt_text = Meow_Modules_SeoKiss_Ai_Suggestion::prompt( $this->post, 'magic_fix_images_missing_alt_text', $image[ 'text' ] );
+					// $new_alt_text = trim( strip_tags( $new_alt_text ) );
+					// $new_alt_text = html_entity_decode( $new_alt_text );
+					// $new_alt_text = str_replace( '"' , '', $new_alt_text);
 
-					$new_alt_texts[ 'Media ID ' . $attachment_id ] = $new_alt_text;
+					$new_alt_texts[ $index ][ 'media_id' ] = $attachment_id;
+					$new_alt_texts[ $index ][ 'img_src' ] = $image[ 'src' ];
 				}
 			}
 
-			return [ 'solution' => 'The Alt Text:' , 'value' => $new_alt_texts ];
+			return [ 'solution' => 'Missing Alt Text:' , 'value' => $new_alt_texts ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
@@ -264,6 +265,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 	}
 
 	function magic_fix_images_missing_alt_text_post_update( $new_alt_texts ) {
+		return;
 		try{
 			$not_found_count = 0;
 
@@ -295,7 +297,7 @@ class Meow_Modules_SeoKiss_Magic_Fix
 				update_post_meta( $attachment_id, '_wp_attachment_image_alt', $new_alt_text );
 			}
 
-			return [ 'solution' => 'The Alt Text was updated:' , 'value' => $new_alt_texts ];
+			return [ 'solution' => 'Alt Text was updated:' , 'value' => $new_alt_texts ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];

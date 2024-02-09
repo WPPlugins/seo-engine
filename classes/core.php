@@ -579,7 +579,7 @@ class Meow_SeoKissCore
 
 				//Ignored until pro
 				'post_too_short',
-				'images_missing_alt_text',
+				//'images_missing_alt_text',
 				'links_missing',
 				'readability_score',
 			],
