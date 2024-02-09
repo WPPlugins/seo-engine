@@ -46,7 +46,9 @@ class Meow_SeoKissAdmin extends MeowCommon_Admin {
 			'domain' => SEOKISS_DOMAIN,
 			'is_pro' => class_exists( 'MeowPro_SeoKissCore' ),
 			'is_registered' => !!$this->is_registered(),
-			'rest_nonce' => wp_create_nonce( 'wp_rest' )
+			'rest_nonce' => wp_create_nonce( 'wp_rest' ),
+			'fabicon_url' => get_site_icon_url(),
+			'site_name' => get_bloginfo('name'),
 		], $this->get_all_options() ) );
 	}
 
@@ -55,7 +57,7 @@ class Meow_SeoKissAdmin extends MeowCommon_Admin {
 	}
 
 	function app_menu() {
-		add_submenu_page( 'meowapps-main-menu', 'SEO Kiss', 'SEO Kiss', 'manage_options',
+		add_submenu_page( 'meowapps-main-menu', 'AI-SEO KISS', 'AI-SEO KISS', 'manage_options',
 			'seokiss_settings', array( $this, 'admin_settings' ) );
 	}
 

@@ -58,7 +58,7 @@ class Meow_SeoKissCore
 	// Decides whether or not the post is SEO-friendly or not.
 	function calculate_seo_score( $post ) {
 		if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
-			return [ 'status' => 'skip', 'message' => 'Skip configured.' ];
+			return [ 'status' => 'skip', 'message' => 'Skipped.' ];
 		}
 
 		// Must have a title.
@@ -110,13 +110,11 @@ class Meow_SeoKissCore
 	}
 
 	function build_excerpt( $post ) {
-		if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
-			return null;
-		}
+		// if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+		// 	return null;
+		// }
 
 		$seo_excerpt = get_post_meta( $post->ID, $this->meta_key_seo_excerpt, true );
-
-		// SEO Excerpt ? Let's use it.
 		if ( !empty( $seo_excerpt ) ) {
 			return $seo_excerpt;
 		}
@@ -136,9 +134,9 @@ class Meow_SeoKissCore
 	}
 
 	function build_title( $post ) {
-		if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
-			return null;
-		}
+		// if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+		// 	return null;
+		// }
 
 		$seo_title = get_post_meta( $post->ID, $this->meta_key_seo_title, true );
 
@@ -154,18 +152,24 @@ class Meow_SeoKissCore
 
 	function render_title( $title ) {
 		global $post;
-		if ( is_feed() || empty( $post ) || get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+		if ( is_feed() || empty( $post ) ) {
 			return $title;
 		}
+		// if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+		// 	return null;
+		// }
 		$title = $this->build_title( $post );
 		return esc_html( $title );
 	}
 
 	function render_description() {
 		global $post;
-		if ( is_feed() || empty( $post ) || get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+		if ( is_feed() || empty( $post ) ) {
 			return;
 		}
+		// if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+		// 	return null;
+		// }
 		$excerpt = $this->build_excerpt( $post );
 		echo '<meta name="description" content="' . esc_html( $excerpt ) . '" />';
 	}
