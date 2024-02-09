@@ -31,6 +31,11 @@ class Meow_SeoKissRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_settings_reset' ),
 			) );
+			register_rest_route( $this->namespace, '/settings/generate-sitemap', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_generate_sitemap' ),
+			) );
 
 			register_rest_route( $this->namespace, '/post_types', array(
 				'methods' => 'GET',
@@ -110,6 +115,19 @@ class Meow_SeoKissRest
 			$success = !!$options;
 			$message = __( $success ? 'OK' : "Could not reset options.", 'seo-kiss' );
 			return new WP_REST_Response([ 'success' => $success, 'message' => $message, 'options' => $options ], 200 );
+		}
+		catch ( Exception $e ) {
+			$message = apply_filters( 'mwai_ai_exception', $e->getMessage() );
+			return new WP_REST_Response([ 'success' => false, 'message' => $message ], 500 );
+		}
+	}
+
+	function rest_generate_sitemap() {
+		try {
+			$sitemap = new Meow_SeoKissSitemap( null );
+			$path = $sitemap->create_sitemap();
+
+			return new WP_REST_Response([ 'success' => true, 'message' => 'OK', 'path' => $path ], 200 );
 		}
 		catch ( Exception $e ) {
 			$message = apply_filters( 'mwai_ai_exception', $e->getMessage() );

@@ -17,7 +17,7 @@ spl_autoload_register(function ( $class ) {
   else if ( strpos( $class, 'MeowCommon_' ) !== false ) {
     $file = SEOKISS_PATH . '/common/' . str_replace( 'meowcommon_', '', strtolower( $class ) ) . '.php';
   }
-  else if ( strpos( $class, 'MeowCommonPro_' ) !== false ) {
+  else if ( defined( "SEOKISS_PRO" ) && strpos( $class, 'MeowCommonPro_' ) !== false ) {
     $file = SEOKISS_PATH . '/common/premium/' . str_replace( 'meowcommonpro_', '', strtolower( $class ) ) . '.php';
   }
   else if ( strpos( $class, 'MeowPro_SeoKiss' ) !== false ) {

@@ -30,6 +30,7 @@ class Meow_SeoKissCore
 		// Dashboard
 		if ( is_admin() ) {
 			new Meow_SeoKissUI( $this, $this->admin );
+			new Meow_SeoKissSitemap( $this );
 		}
 
 		// Website
