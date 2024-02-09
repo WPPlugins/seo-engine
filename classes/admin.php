@@ -11,7 +11,7 @@ class Meow_SeoKissAdmin extends MeowCommon_Admin {
 
 			// Load the scripts only if they are needed by the current screen
 			$page = isset( $_GET["page"] ) ? sanitize_text_field( $_GET["page"] ) : null;
-			$is_seo_kiss_screen = in_array( $page, [ 'seo_kiss_settings', 'seo_kiss_dashboard' ] );
+			$is_seo_kiss_screen = in_array( $page, [ 'seokiss_settings', 'seo_kiss_dashboard' ] );
 			$is_meowapps_dashboard = $page === 'meowapps-main-menu';
 			if ( $is_meowapps_dashboard || $is_seo_kiss_screen ) {
 				add_action( 'admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ) );
@@ -56,7 +56,7 @@ class Meow_SeoKissAdmin extends MeowCommon_Admin {
 
 	function app_menu() {
 		add_submenu_page( 'meowapps-main-menu', 'SEO Kiss', 'SEO Kiss', 'manage_options',
-			'seo_kiss_settings', array( $this, 'admin_settings' ) );
+			'seokiss_settings', array( $this, 'admin_settings' ) );
 	}
 
 	function admin_settings() {
