@@ -584,7 +584,7 @@ class Meow_SeoEngineCore
 
 		global $mwai;
 		if (is_null( $mwai ) || !isset( $mwai ) ) {
-			error_log( '[SEO_KISS_MAGIC_FIX] Missing AI Engine.');
+			error_log( '⚠️ SEO ENGINE: Missing AI Engine.');
 			return false;
 		}
 
@@ -596,7 +596,7 @@ class Meow_SeoEngineCore
 		foreach ( $errors as $error_key => $error) {
 			$error_switch = $update_post ? $error_key : $error;
 			$elapsed_time = microtime( true ) - $start_time;
-			error_log( '[SEO_KISS_MAGIC_FIX] Elapsed time : ' . sprintf('%0.2f', $elapsed_time) . ' seconds. Now processing : ' . $error_switch );
+			error_log( 'ℹ️ SEO ENGINE: Elapsed time : ' . sprintf('%0.2f', $elapsed_time) . ' seconds. Now processing : ' . $error_switch );
 			switch ( $error_switch ) {
 				case 'post_not_updated':
 					$magic_fixes['post_not_updated'] = $update_post ? $magic_fix_module->magic_fix_post_not_updated_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_post_not_updated( );
@@ -721,6 +721,14 @@ class Meow_SeoEngineCore
 
 	function get_all_options() {
 		$options = get_option( $this->option_name, null );
+
+		//TO DELETE: This is for the old version (before 0.2.0)
+		if ( is_array( $options ) ) {
+			$options = array_combine( array_map( function( $key ) {
+				return str_replace( 'seo_kiss_', 'seo_engine_', $key );
+			}, array_keys( $options ) ), $options );
+		}
+
 		return $options;
 	}
 

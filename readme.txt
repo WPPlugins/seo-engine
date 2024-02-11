@@ -4,7 +4,7 @@ Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.4
-Stable tag: 0.2.0
+Stable tag: 0.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -55,7 +55,7 @@ Nothing yet.
 
 == Changelog ==
 
-= 0.2.0 (2024/02/09) =
+= 0.2.1 (2024/02/09) =
 * Update: It is now SEO Engine!
 
 = 0.1.8 (2024/02/02) =
