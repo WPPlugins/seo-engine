@@ -27,7 +27,7 @@ class Meow_SeoEngineRest
 				'callback' => array( $this, 'rest_settings_list' ),
 			) );
 			register_rest_route( $this->namespace, '/settings/reset', array(
-				'methods' => 'GET',
+				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_settings_reset' ),
 			) );
@@ -43,7 +43,7 @@ class Meow_SeoEngineRest
 				'callback' => array( $this, 'rest_post_types' ),
 			) );
 			register_rest_route( $this->namespace, '/posts', array(
-				'methods' => 'GET',
+				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_posts' ),
 			) );
@@ -80,7 +80,12 @@ class Meow_SeoEngineRest
 				'callback' => array( $this, 'rest_delete_search' )
 			) );
 
-			
+			// SEO
+			register_rest_route( $this->namespace, '/start_analysis', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_start_analysis' )
+			) );
 
 
 			// AI Engine
@@ -115,7 +120,7 @@ class Meow_SeoEngineRest
 	function rest_settings_list() {
 
 		// Actually refresh dynamic options (related to Wordpress' settings).
-		$this->core->refresh_options();
+		$this->core->sanitized_options();
 
 
 		return new WP_REST_Response( [
@@ -191,38 +196,128 @@ class Meow_SeoEngineRest
 		], 200 );
 	}
 
-	function rest_posts( $request ) {
-		$post_type = get_option( 'seo_kiss_options', null)['seo_engine_default_post_type'] ?? null;
-
+	function rest_posts($request) {
+		$post_type = get_option('seo_kiss_options', null)['seo_engine_default_post_type'] ?? null;
+	
+		$params = $request->get_json_params();
+	
+		$sort = $params['sort'];
+		$page = $params['page'];
+		$limit = $params['limit'];
+		$offset = ($page - 1) * $limit;
+		
+		$search = isset($params['search']) ? $params['search'] : null;
+		$filter = isset($params['filterBy']) ? $params['filterBy'] : null;
+		$filter = $filter == 'all' ? null : $filter;
+	
+		$total_counts = [
+			'error' => 0,
+			'skip' => 0,
+			'all' => 0,
+		];
+	
 		$args = [
 			'post_type' => $post_type,
-			'numberposts' => -1,
+			'posts_per_page' => -1, // Get all posts
+			'orderby' => $sort['accessor'],
+			'order' => $sort['by'] == 'desc' ? 'DESC' : 'ASC',
+			'nopaging' => true,
 		];
-		$posts = get_posts( $args );
-
+	
+		if ($search) {
+			$args['s'] = $search; // Search in post title and content
+			$args['meta_query'] = [
+				'relation' => 'OR',
+				[
+					'key' => $this->core->meta_key_seo_title,
+					'value' => $search,
+					'compare' => 'LIKE',
+				],
+				[
+					'key' => $this->core->meta_key_seo_excerpt,
+					'value' => $search,
+					'compare' => 'LIKE',
+				],
+				[
+					'key' => $this->core->meta_key_rendered_title,
+					'value' => $search,
+					'compare' => 'LIKE',
+				],
+				[
+					'key' => $this->core->meta_key_rendered_excerpt,
+					'value' => $search,
+					'compare' => 'LIKE',
+				],
+			];
+		}
+	
+		$query = new WP_Query($args);
+		$total_counts['all'] = $query->found_posts; // Get the total count
+		$posts = $query->posts; // Get all posts
+	
 		$data = [];
-		foreach ( $posts as $post ) {
+		foreach ($posts as $post) {
+			$status = get_post_meta($post->ID, '_seo_engine_status', true);
+			$total_counts[$status]++;
+	
+			if ($filter && $status != $filter) {
+				continue;
+			}
+	
 			$data[] = [
 				'id' => $post->ID,
 				'title' => $post->post_title,
 				'excerpt' => $post->post_excerpt,
 				'slug' => $post->post_name,
-				'permalink' => get_permalink( $post->ID ),
-				'status' => $this->core->calculate_seo_score( $post ),
+				'permalink' => get_permalink($post->ID),
+				'status' => $this->core->get_seo_engine_post_meta($post),
 				'publish_date' => $post->post_date,
-				'featured_image' => get_the_post_thumbnail_url( $post->ID, 'full' ),
-				'seo_title' => get_post_meta( $post->ID, $this->core->meta_key_seo_title, true ),
-				'seo_excerpt' => get_post_meta( $post->ID, $this->core->meta_key_seo_excerpt, true ),
-				'rendered_title' => $this->core->build_title( $post ),
-				'rendered_excerpt' => $this->core->build_excerpt( $post ),
+				'featured_image' => get_the_post_thumbnail_url($post->ID, 'full'),
+				'seo_title' => get_post_meta($post->ID, $this->core->meta_key_seo_title, true),
+				'seo_excerpt' => get_post_meta($post->ID, $this->core->meta_key_seo_excerpt, true),
+				'rendered_title' => $this->core->build_title($post),
+				'rendered_excerpt' => $this->core->build_excerpt($post),
 			];
+		}
+	
+		wp_reset_postdata();
+
+		$paginated_data = array_slice($data, $offset, $limit); // Apply offset and limit
+	
+		return new WP_REST_Response([
+			'success' => true,
+			'posts' => $paginated_data,
+			'total' => $total_counts,
+		], 200);
+	}
+
+	function rest_start_analysis( $request ) {
+		$params = $request->get_json_params();
+		$post_ids = $params['ids'] ?? [$params['id']];
+
+		$results = [];
+		$success = true;
+		$message = 'OK';
+
+		foreach ($post_ids as $post_id) {
+			$post = get_post( $post_id );
+			if ( !$post ) {
+				$success = false;
+				$message = 'Post not found for ID: ' . $post_id;
+				break;
+			}
+
+			$score = $this->core->calculate_seo_score( $post );
+			$results[$post_id] = $score;
 		}
 
 		return new WP_REST_Response( [
-			'success' => true,
-			'data' => $data,
-			'total' => count($data),
-		], 200 );
+			'success' => $success,
+			'message' => $message,
+			'data' => [
+				'results' => $results,
+			]
+		], $success ? 200 : 404 );
 	}
 
 	function rest_update_post( $request ) {
@@ -283,7 +378,10 @@ class Meow_SeoEngineRest
 
 		$post_id = $params['id'];
 		$skip = boolVal( $params['skip'] );
-		$this->update_or_delete_post_meta( $post_id, $this->core->meta_key_skip, $skip );
+
+		$this->update_or_delete_post_meta( $post_id, '_seo_engine_status', $skip ? 'skip' : 'pending' );
+		$this->update_or_delete_post_meta( $post_id, '_seo_engine_message', $skip ? 'This post has been skipped. No SEO score.' : null );
+		$this->update_or_delete_post_meta( $post_id, '_seo_engine_score', null );
 
 		return new WP_REST_Response( [
 			'success' => true,
@@ -495,8 +593,9 @@ class Meow_SeoEngineRest
 					'message' => 'Post not found.',
 				], 404 );
 			}
-	
+			
 			$fix_result = $this->core->magic_fix( $post, $params[ 'fixes' ], true );
+
 			if ( $fix_result === false ) {
 				return new WP_REST_Response([
 					'success' => false,

@@ -15,7 +15,13 @@ class Meow_SeoEngineCore
 	public function __construct() {
 		$this->site_url = get_site_url();
 		$this->is_rest = MeowCommon_Helpers::is_rest();
+
 		add_action( 'plugins_loaded', array( $this, 'init' ) );
+
+		$analyze_on_update = get_option( 'seo_kiss_options' )[ 'seo_engine_analyze_on_update' ] ?? false;
+		if ( $analyze_on_update ) {
+			add_action( 'save_post', array( $this, 'analyze_on_update' ), 10, 3 );
+		}
 	}
 
 	function init() {
@@ -126,10 +132,14 @@ class Meow_SeoEngineCore
 		}
 	}
 
+	function analyze_on_update( $post_id, $post, $update ) {
+		$this->calculate_seo_score( $post );
+	}
+
 
 	// Decides whether or not the post is SEO-friendly or not.
 	function calculate_seo_score( $post ) {
-		if ( get_post_meta( $post->ID, $this->meta_key_skip, true ) ) {
+		if ( get_post_meta( $post->ID, '_seo_engine_status', true ) === 'skip' ) {
 			return [ 'status' => 'skip', 'message' => 'Skipped.' ];
 		}
 
@@ -277,13 +287,42 @@ class Meow_SeoEngineCore
 		if( !empty( $errors['messages'] ) ) {
 			$score = round( ( ( $number_of_tests - count( $errors['messages'] ) ) / $number_of_tests ) * 100 );
 			$error_messages = implode( "\n\n• ", $errors['messages'] );
-			return ['score' => $score ,'status' => 'error', 'message' => '• ' . $error_messages, 'codes' => $errors['codes'] ];
+
+			$result = ['score' => $score ,'status' => 'error', 'message' => '• ' . $error_messages, 'codes' => $errors['codes'] ];
 		}
 		else {
 			$info_messages = implode( "\n\n• ", $info_messages );
-			return [ 'status' => 'ok', 'message' => 'The post is SEO-friendly. 😻 ' . $info_messages ];
+
+			$result = ['score' => 100 ,'status' => 'ok', 'message' => 'The post is SEO-friendly. 😻 ' . $info_messages, 'codes' => [] ];
 		}
 
+		update_post_meta( $post->ID, '_seo_engine_score', $result['score'] );
+		update_post_meta( $post->ID, '_seo_engine_status', $result['status'] );
+		update_post_meta( $post->ID, '_seo_engine_message', $result['message'] );
+		update_post_meta( $post->ID, '_seo_engine_codes', $result['codes'] );
+
+		return $result;
+
+	}
+
+	function get_seo_engine_post_meta( $post ) {
+
+		$post_id = $post->ID;
+
+		$score = get_post_meta( $post_id, '_seo_engine_score', true );
+		$status = get_post_meta( $post_id, '_seo_engine_status', true );
+		$message = get_post_meta( $post_id, '_seo_engine_message', true );
+		$codes = get_post_meta( $post_id, '_seo_engine_codes', true );
+
+		if( !$status ) { $status = 'pending'; }
+		if( !$message ) { $message = 'Start an analysis to get a score.'; }
+
+		return [
+			'score' => $score,
+			'status' => $status,
+			'message' => $message,
+			'codes' => $codes,
+		];
 	}
 
 	function google_custom_search( $params ) {
@@ -437,6 +476,10 @@ class Meow_SeoEngineCore
 	}
 
 	function get_images_from_content( $content ) {
+		if (empty($content)) {
+			return array();
+		}
+
 		$dom = new DOMDocument;
 		$loadHTML = @$dom->loadHTML($content);
 
@@ -666,8 +709,7 @@ class Meow_SeoEngineCore
 		return $options[$option] ?? $default;
 	}
 
-	function refresh_options(){
-		// seo_engine_posts_types and seo_engine_language should be refreshed as they are dynamic
+	function sanitized_options(){
 		$options = $this->get_all_options();
 		
 		$options['seo_engine_posts_types'] = $this->make_post_type_list( $this->get_post_types() );
@@ -676,12 +718,47 @@ class Meow_SeoEngineCore
 			$options['seo_engine_language'] = $this->get_language_name( get_locale() ) ?? 'English';
 		}
 
-		$this->update_options( $options );
+		if ( empty( $options['seo_engine_readability_treshold'] ) ) {
+			$options['seo_engine_readability_treshold'] = 50;
+		}
+
+		global $mwai;
+
+		if( is_null( $mwai ) || !isset( $mwai ) ) {
+			$options['seo_engine_ai_engine_status'] = false;
+			$options['seo_engine_ai_engine_message'] = 'AI Engine is not available.';
+		}
+		else {
+
+			try{
+				$options['seo_engine_ai_engine_status'] = true;
+				$options['seo_engine_ai_engine_message'] = $mwai->checkStatus();
+			}
+			catch ( Exception $e ) {
+				$options['seo_engine_ai_engine_status'] = false;
+				$options['seo_engine_ai_engine_message'] = $e->getMessage();
+			}
+		}
+
+		if ( !$options['seo_engine_ai_engine_status'] ) {
+			// Disable all AI related features
+			$options['seo_engine_ai_magic_fix'] = false;
+			$options['seo_engine_ai_auto_correct'] = false;
+			$options['seo_engine_ai_magic_wand'] = false;
+			$options['seo_engine_ai_web_scraping'] = false;
+			$options['seo_engine_ai_keywords'] = false;
+
+		}
+
+		$options = $this->update_options( $options );
+
+		return $options;
 	}
 
 	function list_options() {
+
 		return array(
-			  //POST TYPEX
+			  //POST TYPES
 			'seo_engine_default_post_type' => 'post',
 			'seo_engine_posts_limit' => 10,
 			'seo_engine_posts_types' => $this->make_post_type_list( $this->get_post_types() ),
@@ -692,6 +769,9 @@ class Meow_SeoEngineCore
 			//get_locale to full language name
 			'seo_engine_language' => $this->get_language_name( get_locale() ) ?? 'English',
 			'seo_engine_disallow_gpt_bot' => false,
+			'seo_engine_analyze_on_update' => false,
+			'seo_engine_analyze_buffer' => 10,
+			'seo_engine_analyze_buffer_interval' => 0,
 
 			//RANKING
 			'seo_engine_google_ranking' => false,
@@ -702,11 +782,11 @@ class Meow_SeoEngineCore
 			'seo_engine_google_track_points' => 60,
 
 			//AI PARAMETERS
+			'seo_engine_ai_engine_status' => false,
+			'seo_engine_ai_engine_message' => '',
 			'seo_engine_ai_magic_fix' => false,
 			'seo_engine_ai_auto_correct' => false,
 			'seo_engine_select_magic_fix' => [
-
-				//Ignored until pro
 				'post_too_short',
 				//'images_missing_alt_text',
 				'links_missing',
@@ -740,7 +820,9 @@ class Meow_SeoEngineCore
 		if ( !update_option( $this->option_name, $options, false ) ) {
 			return false;
 		}
-		$options = $this->sanitize_options();
+
+		$options = $this->sanitized_options();
+
 		return $options;
 	}
 
@@ -754,18 +836,7 @@ class Meow_SeoEngineCore
 		return $this->update_options( $this->list_options() );
 	}
 
-	// Validate and keep the options clean and logical.
-	function sanitize_options() {
-		$options = $this->get_all_options();
-		$needs_update = false;
 
-		// sanitize something
-
-		if ( $needs_update ) {
-			update_option( $this->option_name, $options, false );
-		}
-		return $options;
-	}
 
 	function get_language_name( $locale ) {
 		$locale_name_array = [

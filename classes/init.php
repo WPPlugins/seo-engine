@@ -20,7 +20,7 @@ spl_autoload_register(function ( $class ) {
       $file = SEOENGINE_PATH . '/common/' . str_replace( 'meowcommon_', '', strtolower( $class ) ) . '.php';
     }
     else if ( strpos( $class, 'MeowCommonPro_' ) !== false ) {
-      $file = SEOENGINE_PATH . '/common/premium/' . _str_replace( 'meowcommonpro_', '', strtolower( $class ) ) . '.php';
+      $file = SEOENGINE_PATH . '/common/premium/' . str_replace( 'meowcommonpro_', '', strtolower( $class ) ) . '.php';
     }
     else if ( strpos( $class, 'MeowPro_SeoEngine' ) !== false ) {
       $necessary = false;

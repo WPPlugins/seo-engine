@@ -3,8 +3,8 @@ Contributors: TigrouMeow
 Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
-Tested up to: 6.4
-Stable tag: 0.2.1
+Tested up to: 6.5
+Stable tag: 0.2.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -54,6 +54,14 @@ Replace all the files. Nothing else to do.
 Nothing yet.
 
 == Changelog ==
+
+= 0.2.2 (2024/03/23) =
+* Add: Introduced the Analyze feature and core context for enhanced functionality.
+* Add: Added an experimental section to explore new features.
+* Update: Sanitized options and fixed issues with setting routes, batch "Analyze" operations, and stats display. Improved AI Engine status visibility and error handling.
+* Update: Improved initialization with current options, split post table into components, and refined handling of empty documents.
+* Update: Removed "Auto Analyze" setting and unnecessary Context and Options for a cleaner codebase.
+* Fix: Addressed problems in stats, pagination, search, and "skip" status. Corrected direction of status icons and issues with the Magic Fix button.
 
 = 0.2.1 (2024/02/09) =
 * Update: It is now SEO Engine!

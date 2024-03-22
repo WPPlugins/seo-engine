@@ -26,7 +26,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'The new post\'s date:' , 'value' => $new_date ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 	}
 
@@ -52,7 +52,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'The post\'s date was changed.' , 'value' => $new_date ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 	}
 
@@ -64,7 +64,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'New Title:' , 'value' => $new_title ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 		
 	}
@@ -80,7 +80,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'The Title was updated.' , 'value' => $new_title ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	
 		}
 	}
 
@@ -92,7 +92,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'New SEO Title:' , 'value' => $new_title ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 		
 	}
@@ -105,7 +105,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'The SEO Title was updated.' , 'value' => $new_title ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	
 		}
 	}
 
@@ -117,7 +117,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'New Excerpt:' , 'value' => $new_excerpt ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 		
 	}
@@ -133,7 +133,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'The Excerpt was updated.' , 'value' => $new_excerpt ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	
 		}
 	}
 	
@@ -145,7 +145,12 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'New SEO Excerpt:' , 'value' => $new_excerpt ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			$trace = $e->getTrace();
+    		$firstClass = isset($trace[0]['class']) ? $trace[0]['class'] : null;
+
+			error_log( $firstClass );
+
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 	}
 
@@ -157,7 +162,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'The SEO Excerpt was updated.' , 'value' => $new_excerpt ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	
 		}
 	}
 
@@ -169,7 +174,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'New Slug:' , 'value' => $new_slug ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 		
 	}
@@ -185,7 +190,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'The Slug was updated.' , 'value' => $new_slug ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	
 		}
 	}
 
@@ -200,7 +205,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 
 	}
@@ -217,7 +222,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	
 		}
 	}
 
@@ -258,7 +263,9 @@ class Meow_Modules_SeoEngine_Magic_Fix
 					}
 
 					$data = $response->get_data();
-					if ( $data[ 'success' ] == false ) {
+
+					if ( !$data[ 'success' ]  ) {
+						throw new Exception( $data[ 'message' ] );
 						continue;
 					}
 
@@ -273,7 +280,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'Missing Alt Text:' , 'value' => $missing_images ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 	}
 
@@ -300,7 +307,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'Alt Text was updated:' , 'value' => $new_alt_texts ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 	}
 
@@ -316,7 +323,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 	}
 
@@ -332,7 +339,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
 		}
 		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR The post was not updated.' , 'value' => $e->getMessage() ];	
+			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	
 		}
 	}
 }

@@ -50,7 +50,7 @@ class Meow_SeoEngineAdmin extends MeowCommon_Admin {
 			'rest_nonce' => wp_create_nonce( 'wp_rest' ),
 			'fabicon_url' => get_site_icon_url(),
 			'site_name' => get_bloginfo('name'),
-			'options' => $this->core->get_all_options(),
+			'options' => $this->core->sanitized_options(),
 		] );
 	}
 
