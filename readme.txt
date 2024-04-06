@@ -4,31 +4,32 @@ Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.5
-Stable tag: 0.2.2
+Stable tag: 0.2.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-SEO for AI-Driven Search. As AI takes the lead in search technology, SEO Engine helps you adapt to this evolution by removing traditional SEO hassles and empowering you to create outstanding content for the AI era. Keep it simple stupid, for the win!
+SEO Engine simplifies optimization by targeting titles, descriptions, permalinks, and more. No expert skills needed - just focus on quality content. Save time and money while appealing to humans and AI bots!
 
 == Description ==
 
-SEO Engine makes optimization simpler by targeting important aspects like titles, descriptions, permalinks, and more. There's no need for expert SEO skills - this plugin smooths out the process, letting you focus on crafting high-quality content. Stop wasting time and money on SEO and burdening your website with bulky plugins. Make sure your website appeals to both humans and AI bots! 🎵
+SEO Engine simplifies optimization by targeting titles, descriptions, permalinks, and more. No expert skills needed - just focus on quality content. Save time and money while appealing to humans and AI bots!
 
 == Features ==
 
 Here is what SEO Engine does for you:
+ 
+- Auto-generate meta titles and descriptions
+- Automatically use the {TITLE} | {SITENAME} format for titles
+- Convenient UI to override titles and descriptions, with AI
+- Automatic sitemap.xml generation
+- Social Cards for social media sharing
+- Prevent GPTBot (OpenAI) from using your content
 
-- Automatically create meta titles and descriptions
-- Use the default format {TITLE} | {SITENAME} for meta titles
-- Easily override meta titles and descriptions with a user-friendly UI
-- Update standard titles and descriptions as needed
-- Conveniently generates a sitemap.xml file for you
-- Avoid that the GPTBot (OpenAI) uses your content to train their models
-- Need a bit more? Let me know.
+Need more? Let us know ✌️
 
 == The SEO Checklist ==
 
-Introducing your essential SEO checklist! To ensure your website ranks well in search engine results and reaches its full potential, it's crucial to follow these key SEO practices, from the most important to the least.
+To ensure your website ranks well in search engine results and reaches its full potential, it's crucial to follow these key SEO practices, from the most important to the least.
 
 - High-quality content
 - Effective keyword research
@@ -54,6 +55,11 @@ Replace all the files. Nothing else to do.
 Nothing yet.
 
 == Changelog ==
+
+= 0.2.3 (2024/04/06) =
+* Add: Social Cards. 
+* Fix: Sitemap generation issue.
+* Update: Re-organized the tabs for better usability.
 
 = 0.2.2 (2024/03/23) =
 * Add: Introduced the Analyze feature and core context for enhanced functionality.

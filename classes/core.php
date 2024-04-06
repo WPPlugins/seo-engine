@@ -305,6 +305,65 @@ class Meow_SeoEngineCore
 
 	}
 
+	function get_all_posts_with_seo_score() {
+
+		$show_unscored_posts = get_option( 'seo_kiss_options' )[ 'seo_engine_show_unscored_chart' ] ?? false;
+		$show_any_post_type = get_option( 'seo_kiss_options' )[ 'seo_engine_show_any_post_type' ] ?? false;
+
+		$meta_query = $show_unscored_posts ? [] : [ 'key' => '_seo_engine_score', 'compare' => 'EXISTS' ];
+		$default_post_type = get_option( 'seo_kiss_options' )[ 'seo_engine_default_post_type' ] ?? 'post';
+		$post_type = $show_any_post_type ? 'any' : $default_post_type;
+
+		$args = array(
+			'post_type' => $post_type,
+			'meta_query' => array(
+				$meta_query,
+			),
+		);
+
+		$posts = get_posts( $args );
+
+		$posts_with_seo_score = array();
+		
+		foreach ( $posts as $post ) {
+			$seo_score = get_post_meta( $post->ID, '_seo_engine_score', true );
+			$seo_status = get_post_meta( $post->ID, '_seo_engine_status', true );
+
+
+			$posts_with_seo_score[] = array(
+				'id' => $post->ID,
+				'title' => $post->post_title,
+				'score' => $seo_score,
+				'status' => $seo_status,
+				'category' => $this->get_seo_category( $seo_score ),
+			);
+		}
+
+		return $posts_with_seo_score;
+	}
+
+	private function get_seo_category ( $score ) {
+
+		if ( $score >= 0 && $score <= 20 ) {
+			return 'Poor SEO';
+		}
+		else if ( $score >= 21 && $score <= 40 ) {
+			return 'Normal SEO';
+		}
+		else if ( $score >= 41 && $score <= 60 ) {
+			return 'Good SEO';
+		}
+		else if ( $score >= 61 && $score <= 80 ) {
+			return 'Great SEO';
+		}
+		else if ( $score >= 81 && $score <= 100 ) {
+			return 'Excellent SEO';
+		}
+		else {
+			return 'Unknown';
+		}
+	}
+
 	function get_seo_engine_post_meta( $post ) {
 
 		$post_id = $post->ID;

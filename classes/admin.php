@@ -12,7 +12,7 @@ class Meow_SeoEngineAdmin extends MeowCommon_Admin {
 
 			// Load the scripts only if they are needed by the current screen
 			$page = isset( $_GET["page"] ) ? sanitize_text_field( $_GET["page"] ) : null;
-			$is_seo_engine_screen = in_array( $page, [ 'seoengine_settings', 'seo_engine_dashboard' ] );
+			$is_seo_engine_screen = in_array( $page, [ SEOENGINE_PREFIX . '_settings', 'seo_engine_dashboard' ] );
 			$is_meowapps_dashboard = $page === 'meowapps-main-menu';
 			if ( $is_meowapps_dashboard || $is_seo_engine_screen ) {
 				add_action( 'admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ) );
@@ -60,11 +60,11 @@ class Meow_SeoEngineAdmin extends MeowCommon_Admin {
 
 	function app_menu() {
 		add_submenu_page( 'meowapps-main-menu', 'SEO Engine', 'SEO Engine', 'manage_options',
-			'seoengine_settings', array( $this, 'admin_settings' ) );
+			SEOENGINE_PREFIX . '_settings', array( $this, 'admin_settings' ) );
 	}
 
 	function admin_settings() {
-		echo '<div id="seoengine-admin-settings"></div>';
+		echo '<div id="' . SEOENGINE_PREFIX . '-admin-settings"></div>';
 	}
 
 	

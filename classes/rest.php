@@ -47,6 +47,11 @@ class Meow_SeoEngineRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_posts' ),
 			) );
+			register_rest_route( $this->namespace, '/scored_posts', array(
+				'methods' => 'GET',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_scored_posts' ),
+			) );
 			register_rest_route( $this->namespace, '/update_post', array(
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
@@ -194,6 +199,15 @@ class Meow_SeoEngineRest
 			'success' => true,
 			'data' => $data,
 		], 200 );
+	}
+
+	function rest_scored_posts( ) {
+		$scored_posts = $this->core->get_all_posts_with_seo_score();
+
+		return new WP_REST_Response( [
+			'success' => true,
+			'data' => $scored_posts,
+		], 200);
 	}
 
 	function rest_posts($request) {
