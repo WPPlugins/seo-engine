@@ -12,12 +12,99 @@ class Meow_SeoEngineAdmin extends MeowCommon_Admin {
 
 			// Load the scripts only if they are needed by the current screen
 			$page = isset( $_GET["page"] ) ? sanitize_text_field( $_GET["page"] ) : null;
+			$post = isset( $_GET["post"] ) ? intval( $_GET["post"] ) : null;
+
 			$is_seo_engine_screen = in_array( $page, [ SEOENGINE_PREFIX . '_settings', 'seo_engine_dashboard' ] );
 			$is_meowapps_dashboard = $page === 'meowapps-main-menu';
+
+			$is_wc_product = get_post_type( $post ) === 'product';
+			$is_wc_assistant_enabled = $this->core->get_option( 'seo_engine_woocommerce_assistant', false );
+
 			if ( $is_meowapps_dashboard || $is_seo_engine_screen ) {
 				add_action( 'admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ) );
 			}
+
+			if ( $is_wc_product && $is_wc_assistant_enabled ) {
+				add_action( 'admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ) );
+			}
 		}
+
+		add_action( 'wp_headers', array( $this, 'wp_headers' ) );
+	}
+
+	function wp_headers( $headers ) {
+		if( !$this->core->get_option( 'seo_engine_social_networks', false ) ) { return $headers;}
+
+		// use open graph tags for social networks, we should use the featured image, title and excerpt
+		if ( is_single() || is_page() ) {
+
+			$featured_image = get_the_post_thumbnail_url();
+			$featured_image_alt = get_post_meta( get_post_thumbnail_id(), '_wp_attachment_image_alt', true );
+			$excerpt = get_the_excerpt();
+			$title = get_the_title();
+			$site_name = get_bloginfo('name');
+			$site_url = get_bloginfo('url');
+			$site_domain_name = parse_url($site_url, PHP_URL_HOST);
+			$site_description = get_bloginfo('description');
+			$site_icon = get_site_icon_url();
+
+			$site_twitter = $this->core->get_option('seo_engine_social_networks_twitter', null);
+			if ( !empty( $site_twitter ) ) {
+				$site_twitter = $site_twitter[0] === '@' ? $site_twitter : '@' . $site_twitter;
+			}
+
+			$site_facebook_app_id = $this->core->get_option('seo_engine_social_networks_facebook_app_id', null);
+			
+			#region General Open Graph tags
+			
+			echo '<meta property="og:site_name" content="' . esc_attr($site_name) . '">';
+			echo '<meta property="og:url" content="' . esc_url(get_permalink()) . '">';
+			echo '<meta property="og:title" content="' . esc_attr($title) . '">';
+			echo '<meta property="og:description" content="' . esc_attr($excerpt) . '">';
+			echo '<meta property="og:image" content="' . esc_url($featured_image) . '">';
+			echo '<meta property="og:image:alt" content="' . esc_attr($featured_image_alt) . '">';
+			echo '<meta property="og:type" content="article">';
+			echo '<meta property="og:locale" content="' . esc_attr(get_locale()) . '">';
+			echo '<meta property="og:locale:alternate" content="' . esc_attr(get_locale()) . '">';
+			echo '<meta property="og:site" content="' . esc_url($site_url) . '">';
+			echo '<meta property="og:site_description" content="' . esc_attr($site_description) . '">';
+			echo '<meta property="og:site_icon" content="' . esc_url($site_icon) . '">';
+
+			if ( !empty( $site_twitter ) ) {
+				echo '<meta property="og:site_twitter" content="' . esc_attr($site_twitter) . '">';
+			}
+
+			#endregion
+
+			#region Twitter Open Graph tags
+			echo '<!-- Twitter Meta Tags -->';
+			echo '<meta name="twitter:card" content="summary_large_image">';
+			echo '<meta name="twitter:image" content="' . esc_url($featured_image) . '">';
+			echo '<meta name="twitter:image:alt" content="' . esc_attr($featured_image_alt) . '">';
+
+			echo '<meta name="twitter:title" content="' . esc_attr($title) . '">';
+			echo '<meta name="twitter:description" content="' . esc_attr($excerpt) . '">';
+
+			echo '<meta name="twitter:domain" content="' . esc_attr($site_domain_name) . '">';
+			echo '<meta name="twitter:url" content="' . esc_url(get_permalink()) . '">';
+
+			if ( !empty( $site_twitter ) ) {
+				echo '<meta name="twitter:site" content="' . esc_attr($site_twitter) . '">';
+				echo '<meta name="twitter:creator" content="' . esc_attr($site_twitter) . '">';
+			};
+			#endregion
+
+			#region Facebook Open Graph tags
+			if ( !empty( $site_facebook_app_id ) ) {
+				echo '<!-- Facebook Meta Tags -->';
+				echo '<meta property="fb:app_id" content="' . esc_attr($site_facebook_app_id) . '">';
+			}
+			#endregion
+
+			echo '<!-- Open Graph Meta Tags Powered With Love By SEO Engine 😽 -->';
+		}
+		
+		return $headers;
 	}
 
 	function admin_enqueue_scripts() {

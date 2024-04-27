@@ -4,7 +4,7 @@ Tags: seo, ai, simple, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.5
-Stable tag: 0.2.3
+Stable tag: 0.2.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -21,8 +21,9 @@ Here is what SEO Engine does for you:
 - Auto-generate meta titles and descriptions
 - Automatically use the {TITLE} | {SITENAME} format for titles
 - Convenient UI to override titles and descriptions, with AI
-- Automatic sitemap.xml generation
-- Social Cards for social media sharing
+- Automatic sitemap.xml and robots.txt generation
+- Social Cards for SNS and Open Graph
+- WooCommerce Assistant (AI)
 - Prevent GPTBot (OpenAI) from using your content
 
 Need more? Let us know ✌️
@@ -55,6 +56,16 @@ Replace all the files. Nothing else to do.
 Nothing yet.
 
 == Changelog ==
+
+= 0.2.4 (2024/04/27) =
+* Add: WooCommerce Assistant for enhanced e-commerce functionality.
+* Add: Social Card previews for SNS and Open Graph integration.
+* Update: Improved sitemap styling and added robots.txt filter.
+* Update: Enhanced analytics with sorting by score, and added "ok" status to clean up warnings.
+* Fix: Corrected post fetching for analytics charts.
+* Add: Expanded post type selection for broader analytics scope.
+* Update: Tab persistence on page reload for better user experience.
+* Update: Refined issue tracking, replacing "issues" with "analyzed" and distinguishing between issues and major issues.
 
 = 0.2.3 (2024/04/06) =
 * Add: Social Cards. 

@@ -3,7 +3,7 @@
 Plugin Name: SEO Engine
 Plugin URI: https://meowapps.com
 Description: SEO Engine simplifies optimization by targeting titles, descriptions, permalinks, and more. No expert skills needed - just focus on quality content. Save time and money while appealing to humans and AI bots!
-Version: 0.2.3
+Version: 0.2.4
 Author: Jordy Meow
 Author URI: https://jordymeow.com
 Text Domain: seo-engine
@@ -13,7 +13,7 @@ http://www.opensource.org/licenses/mit-license.php
 http://www.gnu.org/licenses/gpl.html
 */
 
-define( 'SEOENGINE_VERSION', '0.2.3' );
+define( 'SEOENGINE_VERSION', '0.2.4' );
 define( 'SEOENGINE_PREFIX', 'mwseo' );
 define( 'SEOENGINE_DOMAIN', 'seo-engine' );
 define( 'SEOENGINE_ENTRY', __FILE__ );

@@ -44,6 +44,12 @@ class Meow_SeoEngineCore
 		add_filter( 'pre_get_document_title', [ $this, 'render_title' ], 99, 1 );
 		add_action( 'wp_head', [ $this, 'render_description' ], 99, 0 );
 		add_action( 'init', [ $this, 'reject_gptbot_user_agent' ], 99, 0 );
+
+
+		// Woocommerce
+		if ( $this->get_option( 'seo_engine_woocommerce_assistant', false ) ) {
+			add_action( 'add_meta_boxes', array( $this, 'add_wc_meta_boxes' ) );
+		}
 	}
 
 	function get_funny_rejection_message() {
@@ -316,6 +322,7 @@ class Meow_SeoEngineCore
 
 		$args = array(
 			'post_type' => $post_type,
+			'posts_per_page' => -1,
 			'meta_query' => array(
 				$meta_query,
 			),
@@ -806,6 +813,7 @@ class Meow_SeoEngineCore
 			$options['seo_engine_ai_magic_wand'] = false;
 			$options['seo_engine_ai_web_scraping'] = false;
 			$options['seo_engine_ai_keywords'] = false;
+			$options['seo_engine_woocommerce_assistant'] = false;
 
 		}
 
@@ -895,9 +903,59 @@ class Meow_SeoEngineCore
 		return $this->update_options( $this->list_options() );
 	}
 
+	#endregion
 
+	#region WooCommerce
+
+	function generate_woocommerce_fields( $params )
+	{
+		global $mwai;
+
+		if ( is_null( $mwai ) || !isset( $mwai ) ) {
+			throw new Exception( 'AI Engine is not available.' );
+		}
+
+		$prompt  = "Here is the product: {PRODUCT}\n\nBased on the product, write a description of this product (between 120 and 240 words), a short description (between 20-49 words), a SEO-friendly title, and tags (separated by commas). Write it in {LANGUAGE}.";
+		$prompt  = apply_filters( 'seo_engine_woocommerce_prompt', $prompt );
+		$prompt .= "Use this keys: description, short_description, seo_title, tags.";
+
+		$prompt = str_replace( '{PRODUCT}',  $params['product'],  $prompt );
+		$prompt = str_replace( '{LANGUAGE}', $params['language'], $prompt );
+
+		$response = $mwai->simpleJsonQuery( $prompt );
+		error_log( print_r( $response, true ) );
+		
+		return $response;
+	}
+
+	#endregion
+
+	#region Utilities
+
+	function add_wc_meta_boxes()
+	{
+		if (get_post_type() !== 'product') {
+			return;
+		}
+
+		add_meta_box(
+			'mwseo-metadata',
+			__('SEO Engine', SEOENGINE_PREFIX),
+			array($this, 'render_wc_metadata_metabox'),
+			'product',
+			'side',
+			'high'
+		);
+	}
+
+	function render_wc_metadata_metabox()
+	{
+		echo '<div id="mwseo-admin-wc-assistant"></div>';
+	}
 
 	function get_language_name( $locale ) {
+
+
 		$locale_name_array = [
 			'en_US' => 'English (US)',
 			'en_GB' => 'English (UK)',
@@ -967,8 +1025,7 @@ class Meow_SeoEngineCore
 		}
 	}
 
-
-	// #endregion
+	#endregion
 }
 
 ?>

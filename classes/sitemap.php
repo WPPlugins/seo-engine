@@ -9,7 +9,21 @@ class Meow_SeoEngineSitemap
   {
     $this->core = $core;
     add_action( 'save_post', array( $this, 'create_sitemap_callback' ), 10, 3 );
+    add_filter( 'robots_txt', array( $this, 'add_sitemap_to_robots' ), 10, 1 );
+
   }
+
+
+  public function add_sitemap_to_robots( $output )
+  {
+    // Remove existing Sitemap line
+    $output = preg_replace("/Sitemap: .*/", "", $output);
+
+    // Append new Sitemap line
+    $output .= "Sitemap: " . $this->core->get_option( 'sitemap_path' ) . "\n";
+    return $output;
+  }
+
 
   public function create_sitemap_callback( $post_id, $post, $update )
   {
@@ -29,7 +43,7 @@ class Meow_SeoEngineSitemap
     ) );
 
         $sitemap = '<?xml version="1.0" encoding="UTF-8"?>
-    <?xml-stylesheet type="text/xsl" href="' . SEOENGINE_URL . '/classes/sitemap-style.xsl"?>
+    <?xml-stylesheet type="text/xsl" href="' . SEOENGINE_URL . 'classes/sitemap-style.xsl"?>
     <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
 
     foreach ( $postsForSitemap as $post ) {
@@ -50,6 +64,8 @@ class Meow_SeoEngineSitemap
     $fp = fopen( ABSPATH . "sitemap.xml", 'w' );
     fwrite( $fp, $sitemap );
     fclose( $fp );
+
+    $this->core->update_option( 'sitemap_path', realpath( ABSPATH . "sitemap.xml" ) );
 
     return  realpath( ABSPATH . "sitemap.xml" );
   }

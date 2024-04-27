@@ -57,6 +57,11 @@ class Meow_SeoEngineRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_update_post' )
 			) );
+			register_rest_route( $this->namespace, '/one_or_last_post', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_one_or_last_post' )
+			) );
 			register_rest_route( $this->namespace, '/update_skip_option', array(
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
@@ -85,11 +90,23 @@ class Meow_SeoEngineRest
 				'callback' => array( $this, 'rest_delete_search' )
 			) );
 
+			// WooCommerce
+			register_rest_route( $this->namespace, '/generate_fields', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_generate_fields' )
+			) );
+
 			// SEO
 			register_rest_route( $this->namespace, '/start_analysis', array(
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_start_analysis' )
+			) );
+			register_rest_route( $this->namespace, '/get_all_ids', array(
+				'methods' => 'GET',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_all_ids' )
 			) );
 
 
@@ -120,7 +137,7 @@ class Meow_SeoEngineRest
 		}
 	}
 
-	//#region Update Options
+	#region Update Options
 
 	function rest_settings_list() {
 
@@ -164,7 +181,7 @@ class Meow_SeoEngineRest
 
 	function rest_generate_sitemap() {
 		try {
-			$sitemap = new Meow_SeoEngineSitemap( null );
+			$sitemap = new Meow_SeoEngineSitemap( $this->core );
 			$path = $sitemap->create_sitemap();
 
 			return new WP_REST_Response([ 'success' => true, 'message' => 'OK', 'path' => $path ], 200 );
@@ -190,9 +207,9 @@ class Meow_SeoEngineRest
 		return ['result' => $result, 'message' => $message];
 	}
 
-	//#endregion
+	#endregion
 
-
+	#region Posts
 	function rest_post_types() {
 		$data = $this->core->make_post_type_list( $this->core->get_post_types() );
 		return new WP_REST_Response( [
@@ -225,17 +242,30 @@ class Meow_SeoEngineRest
 		$filter = $filter == 'all' ? null : $filter;
 	
 		$total_counts = [
-			'error' => 0,
+			'issue' => 0,
+			'major_issue' => 0,
 			'skip' => 0,
+			'ok' => 0,
 			'all' => 0,
 		];
 	
 		$args = [
 			'post_type' => $post_type,
 			'posts_per_page' => -1, // Get all posts
-			'orderby' => $sort['accessor'],
+			'orderby' => 'meta_value_num', //$sort['accessor'],
 			'order' => $sort['by'] == 'desc' ? 'DESC' : 'ASC',
 			'nopaging' => true,
+			'meta_query' => [
+				'relation' => 'OR',
+				[
+					'key' => '_seo_engine_score',
+					'compare' => 'EXISTS', // This will find posts that have the meta key
+				],
+				[
+					'key' => '_seo_engine_score',
+					'compare' => 'NOT EXISTS', // This will find posts that do not have the meta key
+				],
+			],
 		];
 	
 		if ($search) {
@@ -271,7 +301,13 @@ class Meow_SeoEngineRest
 	
 		$data = [];
 		foreach ($posts as $post) {
+
 			$status = get_post_meta($post->ID, '_seo_engine_status', true);
+			if ( $status == 'error' ) {
+				$score = get_post_meta($post->ID, '_seo_engine_score', true);
+				$status = $score < 50 ? 'major_issue' : 'issue';
+			}
+
 			$total_counts[$status]++;
 	
 			if ($filter && $status != $filter) {
@@ -291,6 +327,7 @@ class Meow_SeoEngineRest
 				'seo_excerpt' => get_post_meta($post->ID, $this->core->meta_key_seo_excerpt, true),
 				'rendered_title' => $this->core->build_title($post),
 				'rendered_excerpt' => $this->core->build_excerpt($post),
+				'post_type' => $post->post_type,
 			];
 		}
 	
@@ -303,6 +340,57 @@ class Meow_SeoEngineRest
 			'posts' => $paginated_data,
 			'total' => $total_counts,
 		], 200);
+	}
+
+	function rest_get_all_ids() {
+		$post_type = get_option('seo_kiss_options', null)['seo_engine_default_post_type'] ?? 'post';
+	
+		$args = [
+			'post_type' => $post_type,
+			'posts_per_page' => -1, // Get all posts
+			'fields' => 'ids',
+		];
+	
+		$query = new WP_Query($args);
+		$posts = $query->posts; // Get all posts
+	
+		wp_reset_postdata();
+	
+		return new WP_REST_Response([
+			'success' => true,
+			'ids' => $posts,
+		], 200);
+	}
+
+	function rest_one_or_last_post( $request ) {
+		$params = $request->get_json_params();
+
+		$post_id = array_key_exists('id', $params) ? $params['id'] : null;
+		$post = get_post( $post_id );
+		
+		if ( !$post ) {
+			$post = get_posts([
+				'post_type' => 'post',
+				'posts_per_page' => 1,
+				'orderby' => 'date',
+				'order' => 'DESC',
+			])[0];
+		}
+
+		$featured_image = get_the_post_thumbnail_url( $post->ID, 'full' );
+		$featured_image = $featured_image ? $featured_image : "https://placehold.co/1200x630?text=No+Fetured+Image";
+
+		return new WP_REST_Response( [
+			'success' => true,
+			'data' => [
+
+				'title' => $post->post_title,
+				'excerpt' => $post->post_excerpt,
+				'featured' => $featured_image,
+				'domain' => preg_replace( '/^https?:\/\/(www\.)?/', '', get_site_url() ),
+
+			],
+		], 200 );
 	}
 
 	function rest_start_analysis( $request ) {
@@ -380,6 +468,9 @@ class Meow_SeoEngineRest
 		], 200 );
 	}
 
+	
+
+	
 	function rest_update_skip_option( $request ) {
 		$params = $request->get_json_params();
 		// Validation
@@ -416,9 +507,10 @@ class Meow_SeoEngineRest
 			delete_post_meta( $post_id, $meta_key, $meta_value );
 		}
 	}
+	#endregion
 
 
-
+	#region Google Ranking
 	function rest_fetch_searches(  ) {
 		$searches = get_option( 'seo_engine_searches', [] );
 		$interval = get_option( 'seo_kiss_options', null )[ 'seo_engine_google_interval_hours' ] ?? 24;
@@ -549,6 +641,32 @@ class Meow_SeoEngineRest
 		}
 	}
 
+	#endregion
+
+	#region WooCommerce
+
+	function rest_generate_fields( $request ) {
+		try {
+
+			$params = $request->get_json_params();
+			$meta = $this->core->generate_woocommerce_fields( $params );
+
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => $meta,
+			], 200 );
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	}
+
+	#endregion
 
 	function rest_ai_suggest( $request ) {
 		try {
