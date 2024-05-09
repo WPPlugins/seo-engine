@@ -2,59 +2,19 @@
 class Meow_Modules_SeoEngine_Magic_Fix
 {
     private $post = null;
+	private $core = null;
 
     private $meta_key_seo_title = null;
     private $meta_key_seo_excerpt = null;
 
-    function __construct( $post, $meta_key_seo_title = '_kiss_seo_title', $meta_key_seo_excerpt = '_kiss_seo_excerpt' ){
+    function __construct( $post, $core, $meta_key_seo_title = '_kiss_seo_title', $meta_key_seo_excerpt = '_kiss_seo_excerpt' ){
         $this->post = $post;
+		$this->core = $core;
 
         $this->meta_key_seo_title = $meta_key_seo_title;
         $this->meta_key_seo_excerpt = $meta_key_seo_excerpt;
     }
 
-    function magic_fix_post_not_updated( ){
-		try {
-			// $new_paragraphe = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'magic_fix_post_not_updated' );
-
-			// // Convert to block editor format.
-			// $new_paragraphe = sprintf( "<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->", $new_paragraphe );
-
-			// UNTIL PRO : just change the date to now.
-			$new_date = date( 'Y-m-d H:i:s' );
-
-			return [ 'solution' => 'The new post\'s date:' , 'value' => $new_date ];
-		}
-		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
-		}
-	}
-
-	function magic_fix_post_not_updated_post_update( $new_date ){
-		try {
-			// UNTIL PRO : just change the date to now.
-			// // Update the post's publish date by adding a new paragraph at the beginning of the post content.
-			// $new_content = $new_paragraphe . "\n\n" . $this->post->post_content;
-			// $this->post->post_content = $new_content;
-
-			// Update the post's publish date.
-			$date = date( 'Y-m-d H:i:s', strtotime( $new_date ) );
-			$this->post->post_date = $date;
-			$this->post->post_date_gmt = get_gmt_from_date( $this->post->post_date );
-
-			// Update the post's modified date.
-			$this->post->post_modified = $date;
-			$this->post->post_modified_gmt = get_gmt_from_date( $this->post->post_modified );
-
-			// Update the post.
-			wp_update_post( $this->post );
-
-			return [ 'solution' => 'The post\'s date was changed.' , 'value' => $new_date ];
-		}
-		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
-		}
-	}
 
 	function magic_fix_title_missing( ){
 		try{
@@ -148,7 +108,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 			$trace = $e->getTrace();
     		$firstClass = isset($trace[0]['class']) ? $trace[0]['class'] : null;
 
-			error_log( $firstClass );
+			$this->core->log( '❌ Generating Excerpt: ' . $firstClass );
 
 			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
@@ -194,37 +154,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 		}
 	}
 
-	function magic_fix_post_too_short( ) {
-		try{
-			$new_paragraphe = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'magic_fix_post_too_short' );
 
-			// Conver to block editor format.
-			$new_paragraphe = sprintf( "<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->", $new_paragraphe );
-
-	
-			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
-		}
-		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
-		}
-
-	}
-
-	function magic_fix_post_too_short_post_update( $new_paragraphe ) {
-		try{
-			// Update the post's content.
-			$new_content = $new_paragraphe . "\n\n" . $this->post->post_content;
-			$this->post->post_content = $new_content;
-	
-			// Update the post.
-			wp_update_post( $this->post );
-	
-			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
-		}
-		catch( Exception $e ) {
-			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	
-		}
-	}
 
 	function magic_fix_images_missing_alt_text( $images ) {
 		try{
@@ -258,7 +188,7 @@ class Meow_Modules_SeoEngine_Magic_Fix
 					] );
 
 					if ( is_wp_error( $response ) ) {
-						error_log( $response->get_error_message() );
+						$this->core->log('❌ Generating: ' .  $response->get_error_message() );
 						continue;
 					}
 
@@ -313,30 +243,26 @@ class Meow_Modules_SeoEngine_Magic_Fix
 
 	function magic_fix_links_missing( ){
 		try{
-			// Generate wikipedia links andd a "you might like" paragraphe at the end of the post.
-			$new_paragraphe = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'magic_fix_links_missing' );
+			// Generate wikipedia links andd a "you might like" paragraph at the end of the post.
+			$new_paragraph = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $this->post, 'magic_fix_links_missing' );
 
-			// Conver to block editor format.
-			$new_paragraphe = sprintf( "<!-- wp:paragraph -->\n<p>%s</p>\n<!-- /wp:paragraph -->", $new_paragraphe );
-
-
-			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
+			return [ 'solution' => 'A new paragraph was added:' , 'value' => $new_paragraph ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];
 		}
 	}
 
-	function magic_fix_links_missing_update_post( $new_paragraphe ){
+	function magic_fix_links_missing_update_post( $new_paragraph ){
 		try{
 			// Update the post's content.
-			$new_content = $this->post->post_content . "\n\n" . $new_paragraphe;
+			$new_content = $this->post->post_content . "\n\n" . $new_paragraph;
 			$this->post->post_content = $new_content;
 
 			// Update the post.
 			wp_update_post( $this->post );
 
-			return [ 'solution' => 'A new paragraphe was added:' , 'value' => $new_paragraphe ];
+			return [ 'solution' => 'A new paragraph was added:' , 'value' => $new_paragraph ];
 		}
 		catch( Exception $e ) {
 			return [ 'solution' => 'ERROR' , 'value' => $e->getMessage() ];	

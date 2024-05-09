@@ -30,7 +30,7 @@ class Meow_SeoEngineSitemap
     if ( wp_is_post_revision( $post_id ) || $post->post_status != 'publish' ) {
       return;
     }
-    error_log( 'AI Engine: Sitemap was generated automatically.' );
+    $this->core->log( '🗺️ Sitemap was generated automatically.' );
     $this->create_sitemap();
   }
 

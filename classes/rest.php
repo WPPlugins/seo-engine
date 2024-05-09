@@ -3,6 +3,7 @@
 class Meow_SeoEngineRest
 {
 	private $core = null;
+	private $rank = null;
 	private $namespace = 'seo-engine/v1';
 	
 	public function __construct( $core, $admin ) {
@@ -10,11 +11,24 @@ class Meow_SeoEngineRest
 			return;
 		} 
 		$this->core = $core;
+		$this->rank = new Meow_Rank_SeoEngine_Rank_Core( $this->core );
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
 	}
 
 	function rest_api_init() {
 		try {
+			// LOGS
+			register_rest_route( $this->namespace, '/get_logs', array(
+				'methods' => 'GET',
+				'permission_callback' => array( $this->core, 'can_access_features' ),
+				'callback' => array( $this, 'rest_get_logs' )
+			) );
+			register_rest_route( $this->namespace, '/clear_logs', array(
+				'methods' => 'GET',
+				'permission_callback' => array( $this->core, 'can_access_features' ),
+				'callback' => array( $this, 'rest_clear_logs' )
+			) );
+
 			// SETTINGS
 			register_rest_route( $this->namespace, '/settings/update', array(
 				'methods' => 'POST',
@@ -131,11 +145,29 @@ class Meow_SeoEngineRest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_ai_magic_fix_update_post' )
 			) );
+			register_rest_route( $this->namespace, '/ai_magic_fix_new_suggestion', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_ai_magic_fix_new_suggestion' )
+			) );
 		}
 		catch (Exception $e) {
 			var_dump($e);
 		}
 	}
+
+	#region Logs
+	function rest_get_logs() {
+		$logs = $this->core->get_logs();
+		return new WP_REST_Response( [ 'success' => true, 'data' => $logs ], 200 );
+	}
+
+	function rest_clear_logs() {
+		$this->core->clear_logs();
+		return new WP_REST_Response( [ 'success' => true ], 200 );
+	}
+
+	#endregion
 
 	#region Update Options
 
@@ -242,6 +274,7 @@ class Meow_SeoEngineRest
 		$filter = $filter == 'all' ? null : $filter;
 	
 		$total_counts = [
+			'pending' => 0,
 			'issue' => 0,
 			'major_issue' => 0,
 			'skip' => 0,
@@ -270,29 +303,6 @@ class Meow_SeoEngineRest
 	
 		if ($search) {
 			$args['s'] = $search; // Search in post title and content
-			$args['meta_query'] = [
-				'relation' => 'OR',
-				[
-					'key' => $this->core->meta_key_seo_title,
-					'value' => $search,
-					'compare' => 'LIKE',
-				],
-				[
-					'key' => $this->core->meta_key_seo_excerpt,
-					'value' => $search,
-					'compare' => 'LIKE',
-				],
-				[
-					'key' => $this->core->meta_key_rendered_title,
-					'value' => $search,
-					'compare' => 'LIKE',
-				],
-				[
-					'key' => $this->core->meta_key_rendered_excerpt,
-					'value' => $search,
-					'compare' => 'LIKE',
-				],
-			];
 		}
 	
 		$query = new WP_Query($args);
@@ -306,6 +316,10 @@ class Meow_SeoEngineRest
 			if ( $status == 'error' ) {
 				$score = get_post_meta($post->ID, '_seo_engine_score', true);
 				$status = $score < 50 ? 'major_issue' : 'issue';
+			}
+
+			if ( empty($status) ) {
+				$status = 'pending';
 			}
 
 			$total_counts[$status]++;
@@ -512,43 +526,10 @@ class Meow_SeoEngineRest
 
 	#region Google Ranking
 	function rest_fetch_searches(  ) {
-		$searches = get_option( 'seo_engine_searches', [] );
-		$interval = get_option( 'seo_kiss_options', null )[ 'seo_engine_google_interval_hours' ] ?? 24;
-		$track_points = (int)get_option( 'seo_kiss_options', null )[ 'seo_engine_google_track_points' ] ?? 60;
 
-
-		foreach ( $searches as $key => $search ) {
-			if ( strtotime( $search['updated_at'] ) > strtotime( '-' . $interval . ' hours' )
-			&& $search['rank'] !== null // when search is created, rank is null
-			&& $search['force_update'] !== true // if force update is true, we will update the rank
-			) {
-				continue;
-			}
-
-			$result = $this->core->google_custom_search( $search );
-			if ( $result === false ) {
-				continue;
-			}
-			
-			$date = date('Y-m-d H:i:s');
-
-			$searches[ $key ]['force_update'] = false;
-
-			$searches[ $key ]['last_ranks'][] = [
-				'rank' => $search['rank'] ?? $result['rank'], // if rank is null, it means the search is created
-				'timestamp' => $date,
-			];
-			$searches[ $key ]['last_ranks'] = array_slice($searches[ $key ]['last_ranks'], -$track_points);
-			$searches[ $key ]['rank'] = $result['rank'];
-			
-			$searches[ $key ]['updated_at'] = $date;
-			$searches[ $key ]['message'] = $result['message'];
-
-			$searches[ $key ]['top_competitors'] = $result['top_competitors'];
-		}
-
-		update_option( 'seo_engine_searches', $searches );
 		
+		$searches = $this->rank->get_updated_searches();
+
 		return new WP_REST_Response([
 			'success' => true,
 			'message' => 'OK',
@@ -560,12 +541,8 @@ class Meow_SeoEngineRest
 		try {
 
 		$params = $request->get_json_params();
-
-		$searches = get_option( 'seo_engine_searches', [] );
-
-		unset( $searches[ $params['id'] ] );
-
-		update_option( 'seo_engine_searches', $searches );
+		$searches = $this->rank->delete_search( $params['id'] );
+		
 
 		return new WP_REST_Response([
 			'success' => true,
@@ -587,48 +564,13 @@ class Meow_SeoEngineRest
 		try {
 
 		$params = $request->get_json_params();
-		$searches = get_option( 'seo_engine_searches', [] );
-
-		if ( $params['force_update'] ){
-
-			$searches[ $params['id'] ]['force_update'] = true;
-
-			update_option( 'seo_engine_searches', $searches );
-
-			return new WP_REST_Response([
-				'success' => true,
-				'message' => 'OK - Force Update',
-				'data' => $searches[ $params['id'] ],
-			], 200 );
-		}
-
-		if ( $params['id'] == '' ){
-			$params['id'] = uniqid();
-		}
 		
-
-		if ( $params['use_wordpress'] ){
-			$locale = get_locale();
-
-			$params['cr__country'] = substr($locale, 3, 2);
-			$params['hl__interface_language'] = substr($locale, 0, 2);
-			$params['gl__geolocation'] = 'country' . substr($locale, 3, 2);
-		}
-
-		$searches[ $params['id'] ] = [
-			...$params,
-			'created_at' => date('Y-m-d H:i:s'),
-			'updated_at' => date('Y-m-d H:i:s'),
-			'rank' => null,
-			'last_ranks' => [],
-		];
-
-		update_option( 'seo_engine_searches', $searches );
-
+		$search = $this->rank->add_search( $params );
+		
 		return new WP_REST_Response([
 			'success' => true,
 			'message' => 'OK - Save New Search',
-			'data' => $searches[ $params['id'] ],
+			'data' => $search,
 		], 200 );
 
 		}
@@ -714,6 +656,47 @@ class Meow_SeoEngineRest
 		}
 	}
 
+	function rest_ai_magic_fix_new_suggestion( $request ){
+		try{
+			$params = $request->get_json_params();
+			$post = get_post( $params[ 'id' ] );
+			$field = $params[ 'field' ];
+	
+	
+			if ( !$post ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Post not found.',
+				], 404 );
+			}
+	
+			$ai_suggestion = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $post, $field  );
+	
+			if ( empty( $ai_suggestion ) || is_null( $ai_suggestion ) ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'AI suggestion is invalid.',
+				], 400 );
+			}
+	
+			return new WP_REST_Response([
+				'success' => true,
+				'message' => 'OK',
+				'data' => str_replace('"', '', $ai_suggestion),
+			], 200 );
+	
+		}
+		catch( Exception $e)
+		{
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => $e->getMessage(),
+			], 500 );
+		}
+	
+	}
+
+
 	function rest_ai_magic_fix_update_post( $request ){
 		try{
 			$params = $request->get_json_params();
@@ -734,6 +717,9 @@ class Meow_SeoEngineRest
 					'message' => 'Missing AI Engine.',
 				], 200 );
 			}
+
+			// re-analyze the post after the fixes
+			$score = $this->core->calculate_seo_score( $post );
 	
 			return new WP_REST_Response([
 				'success' => true,
@@ -747,7 +733,7 @@ class Meow_SeoEngineRest
 		}
 		catch( Exception $e)
 		{
-			error_log($e->getMessage());
+			$this->core->log('❌ ' . $e->getMessage());
 			return new WP_REST_Response([
 				'success' => false,
 				'message' => $e->getMessage(),
@@ -788,7 +774,7 @@ class Meow_SeoEngineRest
 		}
 		catch( Exception $e)
 		{
-			error_log($e->getMessage());
+			$this->core->log('❌ ' . $e->getMessage());
 			return new WP_REST_Response([
 				'success' => false,
 				'message' => $e->getMessage(),
@@ -798,29 +784,54 @@ class Meow_SeoEngineRest
 
 	function rest_ai_web_scraping( $request ) {
 		try {
+
 			$params = $request->get_json_params();
-			$search = $params[ 'search' ];
-			$search = str_replace( ' ', '+', $search );
+			$value = $params[ 'search' ];
+
+			// prepare the search parameters with default values
+			$locale = get_locale();
+			$search = [
+				'q__search' => $value,
+				'cr__country' => substr($locale, 3, 2),
+				'hl__interface_language' => substr($locale, 0, 2),
+				'gl__geolocation' => 'country' . substr($locale, 3, 2),
+				'exactTerms__exact_terms'=> '',
+				'excludeTerms__exclude_terms'=> '',
+				'filter__filter' => '0',
+
+				'd__depth' => 1,
+			];
 			
-			$ai_suggestion = Meow_Modules_SeoEngine_Scraping::scrap_bing_request( $search );
+			$google = new Meow_Rank_SeoEngine_Rank_Google( $this->core );
+			$result = $google->search( $search );
 
-			preg_match('/title: (.+?), excerpt: (.+?), slug: (.+)/', $ai_suggestion, $matches);
-
-	
-			if (empty($matches) || is_null($matches)) {
+			if ( !$result ) {
 				return new WP_REST_Response([
 					'success' => false,
 					'message' => 'AI suggestion is invalid.',
 				], 400 );
 			}
+
+			global $mwai;
+			if( is_null( $mwai ) || !isset( $mwai ) ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Missing AI Engine.',
+				], 500 );
+			}
+
+			$string_result = json_encode( $result );
+
+			$prompt = "This are the top result for the search: " . $value . ". From them generate a title, an excerpt and a slug. Reverse engineer these result so the generated content is SEO optimized for this search. \n\n" . $string_result . "\n\n Use the following keys: title, excerpt, slug.";
+			$suggestion = $mwai->simpleJsonQuery( $prompt );
 	
 			return new WP_REST_Response([
 				'success' => true,
 				'message' => 'OK',
 				'data' => [
-					'title' => str_replace('"', '', $matches[1]),
-					'excerpt' => str_replace('"', '', $matches[2]),
-					'slug' => str_replace('"', '', $matches[3]),
+					'title' => $suggestion[ 'title' ], 
+					'excerpt' => $suggestion[ 'excerpt' ],
+					'slug' => $suggestion[ 'slug' ],
 				]
 			], 200 );
 	

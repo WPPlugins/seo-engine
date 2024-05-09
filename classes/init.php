@@ -29,6 +29,9 @@ spl_autoload_register(function ( $class ) {
     else if ( strpos( $class, 'Meow_Modules' ) !== false ) {
       $file = SEOENGINE_PATH . '/classes/modules/' . str_replace( 'meow_modules_seoengine_', '', strtolower( $class ) ) . '.php';
     }
+    else if ( strpos( $class, 'Meow_Rank' ) !== false ) {
+      $file = SEOENGINE_PATH . '/classes/ranks/' . str_replace( 'meow_rank_seoengine_rank_', '', strtolower( $class ) ) . '.php';
+    }
     if ( $file ) {
       if ( !$necessary && !file_exists( $file ) ) {
         return;
@@ -37,7 +40,7 @@ spl_autoload_register(function ( $class ) {
     }
   }
   catch ( Exception $e ) {
-    error_log( 'AI Engine: ' . $e->getMessage() );
+    error_log( 'SEO Engine: ' . $e->getMessage() );
   }
 });
 

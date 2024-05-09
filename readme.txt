@@ -1,10 +1,10 @@
 === SEO Engine ===
 Contributors: TigrouMeow
-Tags: seo, ai, simple, google, search, optimization
+Tags: seo, ai, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.5
-Stable tag: 0.2.4
+Stable tag: 0.2.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,6 +57,14 @@ Nothing yet.
 
 == Changelog ==
 
+= 0.2.5 (2024/05/09) =
+* Add: Introduced Reverse Search functionality utilizing Google API for enhanced query accuracy.
+* Update: Improved search engine ranking and re-analysis post-optimization processes.
+* Add: New suggestion feature for image alt text and enhanced dashboard logging for better tracking.
+* Fix: Various bug fixes including typo corrections, post-analysis adjustments, and sanitation of input data for security.
+* Remove: Deprecated chart options to streamline user interface.
+* Info: SEO Engine works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
+
 = 0.2.4 (2024/04/27) =
 * Add: WooCommerce Assistant for enhanced e-commerce functionality.
 * Add: Social Card previews for SNS and Open Graph integration.
@@ -89,7 +97,6 @@ Nothing yet.
 * Fix: Addressed issues with undefined length and competitors for more reliable analytics.
 * Fix: Resolved language update reset issue, ensuring persistent settings across updates.
 * Fix: Eliminated warning log spam when no Google key is present, for a cleaner log experience.
-* Info: SEO Engine works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
 
 = 0.1.7 (2023/12/25) =
 * Update: UX enhancements with improved charts and loading indicators.

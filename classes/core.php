@@ -52,6 +52,82 @@ class Meow_SeoEngineCore
 		}
 	}
 
+	function get_logs() {
+		$log_file_path = $this->get_logs_path();
+
+		if ( !file_exists( $log_file_path ) ) {
+			return "Empty log file.";
+		}
+
+		$content = file_get_contents( $log_file_path );
+		// $lines = explode( "\n", $content );
+		// $lines = array_filter( $lines );
+		// $lines = array_reverse( $lines );
+		// $content = implode( "\n", $lines );
+		return $content;
+	}
+
+	function clear_logs() {
+		$logPath = $this->get_logs_path();
+		if ( file_exists( $logPath ) ) {
+			unlink( $logPath );
+		}
+	}
+
+	function get_logs_path() {
+		$uploads_dir = wp_upload_dir();
+		$uploads_dir_path = trailingslashit( $uploads_dir['basedir'] );
+
+		$path = $this->get_option( 'logs_path' );
+
+		if ( $path && file_exists( $path ) ) {
+			// make sure the path is legal (within the uploads directory with the SEOENGINE_PREFIX and log extension)
+			if ( strpos( $path, $uploads_dir_path ) !== 0 || strpos( $path, SEOENGINE_PREFIX ) === false || substr( $path, -4 ) !== '.log' ) {
+				$path = null;
+			} else {
+				return $path;
+			}
+		}
+
+		if ( !$path ) {
+			$path = $uploads_dir_path . SEOENGINE_PREFIX . "_" . $this->random_ascii_chars() . ".log";
+			if ( !file_exists( $path ) ) {
+				touch( $path );
+			}
+			$options = $this->get_all_options();
+			$options['logs_path'] = $path;
+			$this->update_options( $options );
+		}
+
+		return $path;
+	}
+
+	private function random_ascii_chars( $length = 10 ) {
+		$chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+		$chars_length = strlen( $chars );
+		$random_string = '';
+		for ( $i = 0; $i < $length; $i++ ) {
+			$random_string .= $chars[ rand( 0, $chars_length - 1 ) ];
+		}
+		return $random_string;
+	}
+
+	function log( $data = null ) {
+		$log_file_path = $this->get_logs_path();
+		$fh = @fopen( $log_file_path, 'a' );
+		if ( !$fh ) { return false; }
+		$date = date( "Y-m-d H:i:s" );
+		if ( is_null( $data ) ) {
+			fwrite( $fh, "\n" );
+		}
+		else {
+			fwrite( $fh, "$date: {$data}\n" );
+			//error_log( "[SEO ENGINE] $data" );
+		}
+		fclose( $fh );
+		return true;
+	}
+
 	function get_funny_rejection_message() {
     $messages = [
 			"🤖 Human detected! Pretending to be GPTBot? That’s a fun role-reversal!",
@@ -82,7 +158,7 @@ class Meow_SeoEngineCore
 	function reject_gptbot_user_agent() {
 		$disallow_gpt_bot = get_option( 'seo_kiss_options' )[ 'seo_engine_disallow_gpt_bot' ] ?? false;
 		if ( $disallow_gpt_bot && isset($_SERVER[ 'HTTP_USER_AGENT' ]) && strpos( $_SERVER[ 'HTTP_USER_AGENT' ], 'GPTBot' ) !== false ) {
-			error_log( 'SEO Engine: GPTBot has been detected and blocked.');
+			$this->log( '🤖 GPTBot has been detected and blocked.');
 			header( 'HTTP/1.1 403 Forbidden' );
 			exit( $this->get_funny_rejection_message() );
 		}
@@ -146,6 +222,7 @@ class Meow_SeoEngineCore
 	// Decides whether or not the post is SEO-friendly or not.
 	function calculate_seo_score( $post ) {
 		if ( get_post_meta( $post->ID, '_seo_engine_status', true ) === 'skip' ) {
+			$this->log( "🚫 Post (#{$post->ID}) was skipped." );
 			return [ 'status' => 'skip', 'message' => 'Skipped.' ];
 		}
 
@@ -155,27 +232,22 @@ class Meow_SeoEngineCore
 			'codes' => array(),
 		];
 		$info_messages = [];
-
-		//Check if the post have been updated in the last 3 months
-		$number_of_tests++;
-		if ( ( time() - strtotime( $post->post_modified ) ) > 7776000 ) {
-			$errors = [
-				'messages' => [ ...$errors['messages'] ,  'The post has not been updated in the last 3 months.' ],
-				'codes' => [ ...$errors['codes'] ,  'post_not_updated' ],
-			];
-		}
+		$this->log( "🔍 Analyzing post (#{$post->ID})... " );
 
 		// Check if title is unique
+		$this->log( "🔠 Checking if the title is unique." );
 		$number_of_tests++;
 		$has_title = !empty( $post->post_title );
 
 		if ( !$has_title ){
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  'The post does not have a title.' ],
 				'codes' => [ ...$errors['codes'] ,  'title_missing' ],
 			];
 		}
 		else if ( $this->check_title_duplicates( $post->post_title, $post->ID ) ) {
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  'The title is not unique.' ],
 				'codes' => [ ...$errors['codes'] ,  'title_not_unique' ],
@@ -183,11 +255,12 @@ class Meow_SeoEngineCore
 		}
 
 		// Title for SEO should be between 10 and 70 chars.
+		$this->log( "🔠 Checking if the title is between 10 and 70 characters." );
 		$number_of_tests++;
 		$seo_title = $this->build_title( $post );
 		$seo_title_length = strlen( $seo_title );
 		if ( $seo_title_length < 10 || $seo_title_length > 80 ) {
-
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  sprintf( "Title (for SEO) should be between 10 and 70 characters (80 max). Currently %s characters.", $seo_title_length ) ],
 				'codes' => [ ...$errors['codes'] ,  'title_seo_length' ],
@@ -196,8 +269,10 @@ class Meow_SeoEngineCore
 
 
 		// Excerpt should exist
+		$this->log( "🔠 Checking if the excerpt exists." );
 		$number_of_tests++;
 		if ( empty( $post->post_excerpt ) ) {
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  'Excerpt is missing.' ],
 				'codes' => [ ...$errors['codes'] ,  'excerpt_missing' ],
@@ -205,11 +280,12 @@ class Meow_SeoEngineCore
 		}
 
 		// Excerpt for SEO should be between 10 and 160 chars.
+		$this->log( "🔠 Checking if the excerpt is between 10 and 160 characters." );
 		$number_of_tests++;
 		$seo_excerpt = $this->build_excerpt( $post );
 		$seo_excerpt_length = strlen( $seo_excerpt );
 		if ( $seo_excerpt_length < 10 || $seo_excerpt_length > 160 ) {
-	
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  sprintf( "Excerpt (for SEO) should be between 10 and 160 characters (180 max). Currently %s characters.", $seo_excerpt_length ) ],
 				'codes' => [ ...$errors['codes'] ,  'excerpt_seo_length' ],
@@ -217,8 +293,10 @@ class Meow_SeoEngineCore
 		}
 
 		// Slug must be less than 64 characters.
+		$this->log( "🔠 Checking if the slug is less than 64 characters." );
 		$number_of_tests++;
 		if ( strlen( $post->post_name ) > 64 ) {
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  sprintf( "The slug should be less than 64 characters. Currently %s characters.", strlen( $post->post_name ) ) ],
 				'codes' => [ ...$errors['codes'] ,  'slug_length' ],
@@ -226,9 +304,11 @@ class Meow_SeoEngineCore
 		}
 
 		// Slug must be less than 6 words.
+		$this->log( "🔠 Checking if the slug is less than 6 words." );
 		$number_of_tests++;
 		$words = explode( '-', $post->post_name );
 		if ( count( $words ) > 6 ) {
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  sprintf( "The slug should be less than 5 words. Currently %s words.", count( $words ) ) ],
 				'codes' => [ ...$errors['codes'] ,  'slug_words' ],
@@ -237,8 +317,10 @@ class Meow_SeoEngineCore
 
 
 		// Check if the post is long enough.
+		$this->log( "🔠 Checking if the post is long enough." );
 		$number_of_tests++;
 		if ( str_word_count( $post->post_content ) < 300 ) {
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  sprintf( "The post is too short. It should be at least 300 words. Currently %s words.", str_word_count( $post->post_content ) ) ],
 				'codes' => [ ...$errors['codes'] ,  'post_too_short' ],
@@ -246,9 +328,11 @@ class Meow_SeoEngineCore
 		}
 
 		// Check if all images have alt text. check_images_alt_text
+		$this->log( "🔠 Checking if all images have alt text." );
 		$number_of_tests++;
 		$alt_count = count( $this->check_images_alt_text( $post->post_content ) );
 		if( $alt_count != 0  ) {
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  sprintf( "You have %s image%s without alt text.", $alt_count, ( $alt_count >= 2 ? 's' : '' ) ) ],
 				'codes' => [ ...$errors['codes'] ,  'images_missing_alt_text' ],
@@ -256,9 +340,11 @@ class Meow_SeoEngineCore
 		}
 
 		// Check if the post includes a few internal and external links.
+		$this->log( "🔠 Checking if the post includes a few internal and external links." );
 		$number_of_tests++;
 		$links = $this->check_links( $post->post_content );
 		if ( $links[ 'total' ] == 0 ) {
+			$this->log( "🟢 Matched issue. " );
 			$errors = [
 				'messages' => [ ...$errors['messages'] ,  'The post should include a few internal and external links.' ],
 				'codes' => [ ...$errors['codes'] ,  'links_missing' ],
@@ -269,6 +355,7 @@ class Meow_SeoEngineCore
 		}
 
 		// Check the readability score.
+		$this->log( "🔠 Checking the readability score." );
 		$number_of_tests++;
 		$readability_module = new Meow_Modules_SeoEngine_Readability();
 		$readability = $readability_module->calculate_readability( $post->post_content );
@@ -278,6 +365,7 @@ class Meow_SeoEngineCore
 			$readability_treshold = get_option( 'seo_kiss_options' )[ 'seo_engine_readability_treshold' ] ?? 50;
 
 			if( $readability[ 'flesch_kincaid' ] < $readability_treshold ){
+				$this->log( "🟢 Matched issue. " );
 				$errors = [
 					'messages' => [ ...$errors['messages'] ,  $readability_message . ' Aim for a score above ' . $readability_treshold . '%.' ],
 					'codes' => [ ...$errors['codes'] ,  'readability_score' ],
@@ -293,12 +381,13 @@ class Meow_SeoEngineCore
 		if( !empty( $errors['messages'] ) ) {
 			$score = round( ( ( $number_of_tests - count( $errors['messages'] ) ) / $number_of_tests ) * 100 );
 			$error_messages = implode( "\n\n• ", $errors['messages'] );
-
+			
+			$this->log( "🔴 Post (#{$post->ID}) is not SEO-friendly. " );
 			$result = ['score' => $score ,'status' => 'error', 'message' => '• ' . $error_messages, 'codes' => $errors['codes'] ];
 		}
 		else {
 			$info_messages = implode( "\n\n• ", $info_messages );
-
+			$this->log( "🟢 Post (#{$post->ID}) is SEO-friendly. " );
 			$result = ['score' => 100 ,'status' => 'ok', 'message' => 'The post is SEO-friendly. 😻 ' . $info_messages, 'codes' => [] ];
 		}
 
@@ -313,8 +402,9 @@ class Meow_SeoEngineCore
 
 	function get_all_posts_with_seo_score() {
 
-		$show_unscored_posts = get_option( 'seo_kiss_options' )[ 'seo_engine_show_unscored_chart' ] ?? false;
-		$show_any_post_type = get_option( 'seo_kiss_options' )[ 'seo_engine_show_any_post_type' ] ?? false;
+		// Both are set to true, to see the bigger picture. If user prefers to see a custom view, we can add options for them later.
+		$show_unscored_posts = true; // get_option( 'seo_kiss_options' )[ 'seo_engine_show_unscored_chart' ] ?? false;
+		$show_any_post_type = true;  // get_option( 'seo_kiss_options' )[ 'seo_engine_show_any_post_type' ] ?? false;
 
 		$meta_query = $show_unscored_posts ? [] : [ 'key' => '_seo_engine_score', 'compare' => 'EXISTS' ];
 		$default_post_type = get_option( 'seo_kiss_options' )[ 'seo_engine_default_post_type' ] ?? 'post';
@@ -391,71 +481,7 @@ class Meow_SeoEngineCore
 		];
 	}
 
-	function google_custom_search( $params ) {
-		$url = "https://customsearch.googleapis.com/customsearch/v1";
-
-		$cx = get_option( 'seo_kiss_options' )[ 'seo_engine_google_programmable_search_engine' ] ?? '';
-		$key = get_option( 'seo_kiss_options' )[ 'seo_engine_google_api_key' ] ?? '';
-		$search_depth = (int)get_option( 'seo_kiss_options' )[ 'seo_engine_google_search_depth' ] ?? 3;
-
-		if ( empty( $key ) ) { error_log( 'SEO Engine: Google API Key is missing.' ); return false; }
-		if ( empty( $cx ) ) { error_log( 'SEO Engine: Google Programmable Search Engine ID is missing.' ); return false; }
-
-		$user_website = $params['siteSearch__site_search'];
-		$top_competitors = array();
-		$rank = 1;
-
-		for ($i = 0; $i < $search_depth; $i++) {
-			$args = array(
-				'key' => $key,
-				'cx' => $cx,
-				'q' => $params['q__search'], // Search term
-				'cr' => $params['cr__country'],
-				'hl' => $params['hl__interface_language'],
-				'gl' => $params['gl__geolocation'],
-				'exactTerms' => $params['exactTerms__exact_terms'],
-				'excludeTerms' => $params['excludeTerms__exclude_terms'],
-				'filter' => $params['filter__filter'] ? '1' : '0',
-				'start' => $i * 10 + 1, // Start at the next set of results
-			);
-
-			$args = array_filter($args, function($value) { return !is_null($value) && $value !== ''; });
-			$query_string = http_build_query($args);
-
-			$full_url = $url . '?' . $query_string;
-			$response = wp_remote_get($full_url);
-
-			if ( is_wp_error( $response ) ) {
-				error_log( 'SEO Engine: Request to Google Custom Search API failed: ' . $response->get_error_message() );
-				return false;
-			}
-
-			$body = wp_remote_retrieve_body( $response );
-			$data = json_decode( $body, true );
-
-			// Iterate through the search results to find the ranking of the user's website
-			foreach ($data['items'] as $item) {
-				if (strpos($item['link'], $user_website) !== false) {
-					// Found the user's website in the search results
-					return array('rank' => $rank, 'item' => $item, 'top_competitors' => $top_competitors);
-				}
-
-				// Add the website to the top competitors if it's not already in the array and there are less than 3 competitors
-				$website = parse_url($item['link'], PHP_URL_HOST);
-				if (!in_array($website, $top_competitors) && count($top_competitors) < 3) {;
-					array_push( $top_competitors, [
-						'name' => $website,
-						'url' => $item['link'],
-					]);
-				}
-
-				$rank++;
-			}
-		}
-
-		// User's website not found in the search results
-		return array('rank' => null, 'message' => 'Website not found in search results.', 'top_competitors' => $top_competitors);
-	}
+	
 
 	function build_excerpt( $post, $excerpt = "" ) {
 		if ( is_category() ) {
@@ -641,7 +667,8 @@ class Meow_SeoEngineCore
 				$attachment_id = attachment_url_to_postid( $image[ 'src' ] );
 				$meta_alt_text = $image_meta_data[$attachment_id];
 				if ( !empty( $meta_alt_text ) ) {
-					error_log( sprintf( "[SEO_KISS] Image (src : %s) has alt text : %s", $image[ 'src' ], $meta_alt_text ) );
+					$this->log( sprintf( "🖼️ Image (src : %s) has alt text : %s", $image[ 'src' ], $meta_alt_text ) );
+					continue;
 				}
 				$missing_alt_text[] = $image[ 'src' ];
 			}
@@ -693,11 +720,11 @@ class Meow_SeoEngineCore
 
 		global $mwai;
 		if (is_null( $mwai ) || !isset( $mwai ) ) {
-			error_log( '⚠️ SEO ENGINE: Missing AI Engine.');
+			$this->log( '⚠️ Missing AI Engine.');
 			return false;
 		}
 
-		$magic_fix_module = new Meow_Modules_SeoEngine_Magic_Fix( $post );
+		$magic_fix_module = new Meow_Modules_SeoEngine_Magic_Fix( $post, $this );
 		
 		$fix_to_ignore = get_option( 'seo_kiss_options' )[ 'seo_engine_select_magic_fix' ] ?? [ ];
 		$errors = array_diff( $errors, $fix_to_ignore );
@@ -705,11 +732,8 @@ class Meow_SeoEngineCore
 		foreach ( $errors as $error_key => $error) {
 			$error_switch = $update_post ? $error_key : $error;
 			$elapsed_time = microtime( true ) - $start_time;
-			error_log( 'ℹ️ SEO ENGINE: Elapsed time : ' . sprintf('%0.2f', $elapsed_time) . ' seconds. Now processing : ' . $error_switch );
+			$this->log( '🔍 Elapsed time : ' . sprintf('%0.2f', $elapsed_time) . ' seconds. Now processing : ' . $error_switch );
 			switch ( $error_switch ) {
-				case 'post_not_updated':
-					$magic_fixes['post_not_updated'] = $update_post ? $magic_fix_module->magic_fix_post_not_updated_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_post_not_updated( );
-					break;
 				case 'title_missing':
 					$magic_fixes['title_missing'] =  $update_post ? $magic_fix_module->magic_fix_title_missing_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_title_missing(  );
 					break;
@@ -729,13 +753,11 @@ class Meow_SeoEngineCore
 				case 'slug_words':
 					$magic_fixes['slug_words'] = $update_post ? $magic_fix_module->magic_fix_slug_length_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_slug_length(  );
 					break;
-				case 'post_too_short':
-					$magic_fixes['post_too_short'] =  $update_post ? $magic_fix_module->magic_fix_post_too_short_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_post_too_short(  );
-					break;
 				case 'images_missing_alt_text':
 
 					if( !$update_post ) {
 						$images = $this->check_images_alt_text( $post->post_content );
+						$this->log( '🔍 Images missing alt text : ' . count( $images ) );
 					}
 					
 					$magic_fixes['images_missing_alt_text'] =  $update_post ?
@@ -814,7 +836,11 @@ class Meow_SeoEngineCore
 			$options['seo_engine_ai_web_scraping'] = false;
 			$options['seo_engine_ai_keywords'] = false;
 			$options['seo_engine_woocommerce_assistant'] = false;
+		}
 
+
+		if( !$options['seo_engine_google_ranking'] ) {
+			$options['seo_engine_ai_web_scraping'] = false;
 		}
 
 		$options = $this->update_options( $options );
@@ -854,9 +880,6 @@ class Meow_SeoEngineCore
 			'seo_engine_ai_magic_fix' => false,
 			'seo_engine_ai_auto_correct' => false,
 			'seo_engine_select_magic_fix' => [
-				'post_too_short',
-				//'images_missing_alt_text',
-				'links_missing',
 				'readability_score',
 			],
 
@@ -922,8 +945,7 @@ class Meow_SeoEngineCore
 		$prompt = str_replace( '{PRODUCT}',  $params['product'],  $prompt );
 		$prompt = str_replace( '{LANGUAGE}', $params['language'], $prompt );
 
-		$response = $mwai->simpleJsonQuery( $prompt );
-		error_log( print_r( $response, true ) );
+		$response = $mwai->simpleJsonQuery( $prompt );;
 		
 		return $response;
 	}
