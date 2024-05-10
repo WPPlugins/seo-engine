@@ -14,8 +14,8 @@ class Meow_Rank_SeoEngine_Rank_Core {
     }
 
     protected function init() {
-        $this->interval = get_option( 'seo_kiss_options', null )[ 'seo_engine_google_interval_hours' ] ?? 24;
-        $this->track_points = (int)get_option( 'seo_kiss_options', null )[ 'seo_engine_google_track_points' ] ?? 60;
+        $this->interval =     (int) $this->core->get_option( 'seo_engine_google_interval_hours', 24 );
+        $this->track_points = (int) $this->core->get_option( 'seo_engine_google_track_points', 60 );
     }
 
     public function add_search( $params ) {
@@ -112,7 +112,7 @@ class Meow_Rank_SeoEngine_Rank_Core {
 			$searches[ $key ]['rank'] = $result['rank'];
 			
 			$searches[ $key ]['updated_at'] = $date;
-			$searches[ $key ]['message'] = $result['message'];
+			$searches[ $key ]['message'] = array_key_exists( 'message', $result ) ? $result['message'] : null;
 
 			$searches[ $key ]['top_competitors'] = $result['top_competitors'];
 		}

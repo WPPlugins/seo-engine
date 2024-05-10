@@ -4,7 +4,7 @@ Tags: seo, ai, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.5
-Stable tag: 0.2.5
+Stable tag: 0.2.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,7 +57,7 @@ Nothing yet.
 
 == Changelog ==
 
-= 0.2.5 (2024/05/09) =
+= 0.2.6 (2024/05/09) =
 * Add: Introduced Reverse Search functionality utilizing Google API for enhanced query accuracy.
 * Update: Improved search engine ranking and re-analysis post-optimization processes.
 * Add: New suggestion feature for image alt text and enhanced dashboard logging for better tracking.

@@ -892,12 +892,15 @@ class Meow_SeoEngineCore
 	function get_all_options() {
 		$options = get_option( $this->option_name, null );
 
-		//TO DELETE: This is for the old version (before 0.2.0)
+		// TODO: Delete this after July 2024
 		if ( is_array( $options ) ) {
 			$options = array_combine( array_map( function( $key ) {
 				return str_replace( 'seo_kiss_', 'seo_engine_', $key );
 			}, array_keys( $options ) ), $options );
 		}
+
+		// Make sure every option is set
+		$options = wp_parse_args( $options, $this->list_options() );
 
 		return $options;
 	}
