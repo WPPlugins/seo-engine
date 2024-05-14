@@ -4,7 +4,7 @@ Tags: seo, ai, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.5
-Stable tag: 0.2.6
+Stable tag: 0.2.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,13 +57,19 @@ Nothing yet.
 
 == Changelog ==
 
+= 0.2.7 (2024/05/14) =
+* Update: Each tab now has its own module settings on the dashboard.
+* Add: Collapsible setup for future search engines integration.
+* Add: Prepared search form for compatibility with multiple search engines.
+* Add: New setting to disable Sitemap generation on updates.
+* Info: SEO Engine works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
+
 = 0.2.6 (2024/05/09) =
 * Add: Introduced Reverse Search functionality utilizing Google API for enhanced query accuracy.
 * Update: Improved search engine ranking and re-analysis post-optimization processes.
 * Add: New suggestion feature for image alt text and enhanced dashboard logging for better tracking.
 * Fix: Various bug fixes including typo corrections, post-analysis adjustments, and sanitation of input data for security.
 * Remove: Deprecated chart options to streamline user interface.
-* Info: SEO Engine works very well, but many of its features are still experimental. Don't hesitate to join the [Discord](https://discord.gg/bHDGh38) to discuss about it. We need your feedback! 🌴 Let's work on something easier and better than the heavy and old-fashioned SEO.
 
 = 0.2.4 (2024/04/27) =
 * Add: WooCommerce Assistant for enhanced e-commerce functionality.

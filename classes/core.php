@@ -810,6 +810,7 @@ class Meow_SeoEngineCore
 			$options['seo_engine_readability_treshold'] = 50;
 		}
 
+		// AI Engine
 		global $mwai;
 
 		if( is_null( $mwai ) || !isset( $mwai ) ) {
@@ -828,6 +829,7 @@ class Meow_SeoEngineCore
 			}
 		}
 
+		// AI Features
 		if ( !$options['seo_engine_ai_engine_status'] ) {
 			// Disable all AI related features
 			$options['seo_engine_ai_magic_fix'] = false;
@@ -838,10 +840,17 @@ class Meow_SeoEngineCore
 			$options['seo_engine_woocommerce_assistant'] = false;
 		}
 
-
+		// SE Ranking
 		if( !$options['seo_engine_google_ranking'] ) {
 			$options['seo_engine_ai_web_scraping'] = false;
 		}
+
+
+		// Sitemap
+		if( !$options['seo_engine_sitemap'] ) {
+			$options['seo_engine_sitemap_on_update'] = false;
+		}
+
 
 		$options = $this->update_options( $options );
 
@@ -851,7 +860,7 @@ class Meow_SeoEngineCore
 	function list_options() {
 
 		return array(
-			  //POST TYPES
+			//POST TYPES
 			'seo_engine_default_post_type' => 'post',
 			'seo_engine_posts_limit' => 10,
 			'seo_engine_posts_types' => $this->make_post_type_list( $this->get_post_types() ),
@@ -865,6 +874,13 @@ class Meow_SeoEngineCore
 			'seo_engine_analyze_on_update' => false,
 			'seo_engine_analyze_buffer' => 10,
 			'seo_engine_analyze_buffer_interval' => 0,
+
+			//SITEMAP
+			'seo_engine_sitemap' => false,
+			'seo_engine_sitemap_on_update' => true,
+
+			//SNS
+			'seo_engine_social_networks' => false,
 
 			//RANKING
 			'seo_engine_google_ranking' => false,

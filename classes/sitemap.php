@@ -8,8 +8,12 @@ class Meow_SeoEngineSitemap
   public function __construct( $core )
   {
     $this->core = $core;
-    add_action( 'save_post', array( $this, 'create_sitemap_callback' ), 10, 3 );
-    add_filter( 'robots_txt', array( $this, 'add_sitemap_to_robots' ), 10, 1 );
+
+    if ( $this->core->get_option( 'seo_engine_sitemap_on_update', true )  ) {
+      add_action( 'save_post', array( $this, 'create_sitemap_callback' ), 10, 3 );
+      add_filter( 'robots_txt', array( $this, 'add_sitemap_to_robots' ), 10, 1 );
+    }
+    
 
   }
 
