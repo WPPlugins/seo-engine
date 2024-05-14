@@ -4,15 +4,15 @@ Tags: seo, ai, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.5
-Stable tag: 0.2.7
+Stable tag: 0.2.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-SEO Engine simplifies optimization by targeting titles, descriptions, permalinks, and more. No expert skills needed - just focus on quality content. Save time and money while appealing to humans and AI bots!
+SEO Engine is built for the AI-driven future. Create quality content, and we handle the SEO. Simple, neat, and hassle-free!
 
 == Description ==
 
-SEO Engine simplifies optimization by targeting titles, descriptions, permalinks, and more. No expert skills needed - just focus on quality content. Save time and money while appealing to humans and AI bots!
+SEO Engine is built for the AI-driven future. Create quality content, and we handle the SEO. Simple, neat, and hassle-free!
 
 == Features ==
 
@@ -23,10 +23,11 @@ Here is what SEO Engine does for you:
 - Convenient UI to override titles and descriptions, with AI
 - Automatic sitemap.xml and robots.txt generation
 - Social Cards for SNS and Open Graph
+- Search Engine Ranking
 - WooCommerce Assistant (AI)
 - Prevent GPTBot (OpenAI) from using your content
 
-Need more? Let us know ✌️
+Need more? Let us know!
 
 == The SEO Checklist ==
 
@@ -57,7 +58,7 @@ Nothing yet.
 
 == Changelog ==
 
-= 0.2.7 (2024/05/14) =
+= 0.2.8 (2024/05/14) =
 * Update: Each tab now has its own module settings on the dashboard.
 * Add: Collapsible setup for future search engines integration.
 * Add: Prepared search form for compatibility with multiple search engines.

@@ -29,10 +29,10 @@ class Meow_SeoEngineAdmin extends MeowCommon_Admin {
 			}
 		}
 
-		add_action( 'wp_headers', array( $this, 'wp_headers' ) );
+		add_action( 'wp_head', array( $this, 'seo_engine_headers' ) );
 	}
 
-	function wp_headers( $headers ) {
+	function seo_engine_headers( $headers ) {
 		if( !$this->core->get_option( 'seo_engine_social_networks', false ) ) { return $headers;}
 
 		// use open graph tags for social networks, we should use the featured image, title and excerpt
