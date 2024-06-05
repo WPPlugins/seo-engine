@@ -4,7 +4,7 @@ Tags: seo, ai, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
 Tested up to: 6.5
-Stable tag: 0.2.8
+Stable tag: 0.2.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,6 +57,12 @@ Replace all the files. Nothing else to do.
 Nothing yet.
 
 == Changelog ==
+
+= 0.2.9 (2024/06/05) =
+* Add: Clear logs functionality.
+* Fix: Issue with Common Dashboard visibility when only SEO Engine is used.
+* Update: Removed NekoTheme and adjusted styles.
+* Update: Overridden thumbnail filter for OG.
 
 = 0.2.8 (2024/05/14) =
 * Update: Each tab now has its own module settings on the dashboard.

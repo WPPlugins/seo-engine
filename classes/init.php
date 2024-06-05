@@ -11,7 +11,6 @@ if ( class_exists( 'MeowPro_SeoEngineCore' ) && class_exists( 'Meow_SeoEngineCor
 
 spl_autoload_register(function ( $class ) {
   try {
-    $necessary = true;
     $file = null;
     if ( strpos( $class, 'Meow_SeoEngine' ) !== false ) {
       $file = SEOENGINE_PATH . '/classes/' . str_replace( 'meow_seoengine', '', strtolower( $class ) ) . '.php';
@@ -22,18 +21,19 @@ spl_autoload_register(function ( $class ) {
     else if ( strpos( $class, 'MeowCommonPro_' ) !== false ) {
       $file = SEOENGINE_PATH . '/common/premium/' . str_replace( 'meowcommonpro_', '', strtolower( $class ) ) . '.php';
     }
-    else if ( strpos( $class, 'MeowPro_SeoEngine' ) !== false ) {
-      $necessary = false;
-      $file = SEOENGINE_PATH . '/premium/' . str_replace( 'meowpro_seoengine', '', strtolower( $class ) ) . '.php';
-    }
     else if ( strpos( $class, 'Meow_Modules' ) !== false ) {
       $file = SEOENGINE_PATH . '/classes/modules/' . str_replace( 'meow_modules_seoengine_', '', strtolower( $class ) ) . '.php';
     }
+
+    //PREMIUM
+    else if ( strpos( $class, 'MeowPro_SeoEngine' ) !== false ) {
+      $file = SEOENGINE_PATH . '/premium/' . str_replace( 'meowpro_seoengine', '', strtolower( $class ) ) . '.php';
+    }
     else if ( strpos( $class, 'Meow_Rank' ) !== false ) {
-      $file = SEOENGINE_PATH . '/classes/ranks/' . str_replace( 'meow_rank_seoengine_rank_', '', strtolower( $class ) ) . '.php';
+      $file = SEOENGINE_PATH . '/premium/ranks/' . str_replace( 'meow_rank_seoengine_rank_', '', strtolower( $class ) ) . '.php';
     }
     if ( $file ) {
-      if ( !$necessary && !file_exists( $file ) ) {
+      if ( !file_exists( $file ) ) {
         return;
       }
       require( $file );

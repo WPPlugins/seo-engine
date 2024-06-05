@@ -392,7 +392,7 @@ class Meow_SeoEngineRest
 		}
 
 		$featured_image = get_the_post_thumbnail_url( $post->ID, 'full' );
-		$featured_image = $featured_image ? $featured_image : "https://placehold.co/1200x630?text=No+Fetured+Image";
+		$featured_image = $featured_image ? $featured_image : "https://placehold.co/1200x630?text=No+Featured+Image";
 
 		return new WP_REST_Response( [
 			'success' => true,
@@ -526,8 +526,6 @@ class Meow_SeoEngineRest
 
 	#region Google Ranking
 	function rest_fetch_searches(  ) {
-
-		
 		$searches = $this->rank->get_updated_searches();
 
 		return new WP_REST_Response([

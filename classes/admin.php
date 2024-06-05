@@ -38,7 +38,7 @@ class Meow_SeoEngineAdmin extends MeowCommon_Admin {
 		// use open graph tags for social networks, we should use the featured image, title and excerpt
 		if ( is_single() || is_page() ) {
 
-			$featured_image = get_the_post_thumbnail_url();
+			$featured_image = apply_filters( 'seo_engine_social_networks_featured_image', get_the_post_thumbnail_url(), get_the_ID() );
 			$featured_image_alt = get_post_meta( get_post_thumbnail_id(), '_wp_attachment_image_alt', true );
 			$excerpt = get_the_excerpt();
 			$title = get_the_title();

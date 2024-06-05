@@ -72,6 +72,10 @@ class Meow_SeoEngineCore
 		if ( file_exists( $logPath ) ) {
 			unlink( $logPath );
 		}
+
+		$options = $this->get_all_options();
+		$options['logs_path'] = null;
+		$this->update_options( $options );
 	}
 
 	function get_logs_path() {
@@ -851,6 +855,10 @@ class Meow_SeoEngineCore
 			$options['seo_engine_sitemap_on_update'] = false;
 		}
 
+
+		// (HIDE) Temporary disable the Search Engine related features
+		$options['seo_engine_google_ranking'] = false;
+		$options['seo_engine_ai_web_scraping'] = false;
 
 		$options = $this->update_options( $options );
 
