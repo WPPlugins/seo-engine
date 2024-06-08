@@ -1,6 +1,6 @@
 <?php
 
-class Meow_SeoEngineRest
+class Meow_MWSEO_Rest
 {
 	private $core = null;
 	private $rank = null;
@@ -11,7 +11,9 @@ class Meow_SeoEngineRest
 			return;
 		} 
 		$this->core = $core;
-		$this->rank = new Meow_Rank_SeoEngine_Rank_Core( $this->core );
+		if ( class_exists( 'MeowPro_MWSEO_Ranks_Core' ) ) {
+			$this->rank = new MeowPro_MWSEO_Ranks_Core( $this->core );
+		}
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
 	}
 
@@ -213,7 +215,7 @@ class Meow_SeoEngineRest
 
 	function rest_generate_sitemap() {
 		try {
-			$sitemap = new Meow_SeoEngineSitemap( $this->core );
+			$sitemap = new Meow_MWSEO_Sitemap( $this->core );
 			$path = $sitemap->create_sitemap();
 
 			return new WP_REST_Response([ 'success' => true, 'message' => 'OK', 'path' => $path ], 200 );
@@ -222,21 +224,6 @@ class Meow_SeoEngineRest
 			$message = apply_filters( 'mwai_ai_exception', $e->getMessage() );
 			return new WP_REST_Response([ 'success' => false, 'message' => $message ], 500 );
 		}
-	}
-
-	function validate_updated_option( $option_name ) {
-		// $option_checkbox = get_option( 'SEOKISSoption_checkbox', false );
-		// $option_text = get_option( 'SEOKISSoption_text', 'Default' );
-		// if ( $option_checkbox === '' )
-		// 	update_option( 'SEOKISSoption_checkbox', false );
-		// if ( $option_text === '' )
-		// 	update_option( 'SEOKISSoption_text', 'Default' );
-		return $this->createValidationResult();
-	}
-
-	function createValidationResult( $result = true, $message = null) {
-		$message = $message ? $message : __( 'OK', 'seo-engine' );
-		return ['result' => $result, 'message' => $message];
 	}
 
 	#endregion
@@ -526,8 +513,11 @@ class Meow_SeoEngineRest
 
 	#region Google Ranking
 	function rest_fetch_searches(  ) {
-		$searches = $this->rank->get_updated_searches();
+		if ( is_null( $this->rank ) ) {
+			throw new Exception( 'Google Ranking is not available.' );
+		}
 
+		$searches = $this->rank->get_updated_searches();
 		return new WP_REST_Response([
 			'success' => true,
 			'message' => 'OK',
@@ -537,7 +527,9 @@ class Meow_SeoEngineRest
 
 	function rest_delete_search( $request ) {
 		try {
-
+			if ( is_null( $this->rank ) ) {
+				throw new Exception( 'Google Ranking is not available.' );
+			}
 		$params = $request->get_json_params();
 		$searches = $this->rank->delete_search( $params['id'] );
 		
@@ -560,7 +552,9 @@ class Meow_SeoEngineRest
 
 	function rest_save_search( $request ) {
 		try {
-
+			if ( is_null( $this->rank ) ) {
+				throw new Exception( 'Google Ranking is not available.' );
+			}
 		$params = $request->get_json_params();
 		
 		$search = $this->rank->add_search( $params );
@@ -628,7 +622,7 @@ class Meow_SeoEngineRest
 					'message' => 'Missing AI Engine.',
 				], 500 );
 			}else{
-				$ai_suggestion = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $post, $params[ 'field' ] );
+				$ai_suggestion = Meow_MWSEO_Modules_Suggestions::prompt( $post, $params[ 'field' ] );
 			}
 
 			if (empty($ai_suggestion) || is_null($ai_suggestion)) {
@@ -668,7 +662,7 @@ class Meow_SeoEngineRest
 				], 404 );
 			}
 	
-			$ai_suggestion = Meow_Modules_SeoEngine_Ai_Suggestion::prompt( $post, $field  );
+			$ai_suggestion = Meow_MWSEO_Modules_Suggestions::prompt( $post, $field  );
 	
 			if ( empty( $ai_suggestion ) || is_null( $ai_suggestion ) ) {
 				return new WP_REST_Response([
@@ -781,7 +775,11 @@ class Meow_SeoEngineRest
 	}
 
 	function rest_ai_web_scraping( $request ) {
+
 		try {
+			if ( is_null( $this->rank ) ) {
+				throw new Exception( 'Google Ranking is not available.' );
+			}
 
 			$params = $request->get_json_params();
 			$value = $params[ 'search' ];
@@ -799,8 +797,7 @@ class Meow_SeoEngineRest
 
 				'd__depth' => 1,
 			];
-			
-			$google = new Meow_Rank_SeoEngine_Rank_Google( $this->core );
+			$google = new MeowPro_MWSEO_Ranks_Google( $this->core );
 			$result = $google->search( $search );
 
 			if ( !$result ) {

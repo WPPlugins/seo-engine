@@ -1,6 +1,6 @@
 <?php
 
-class Meow_Modules_SeoEngine_Readability
+class Meow_MWSEO_Modules_Readability
 {
 
 	function getVowels( $language ) {

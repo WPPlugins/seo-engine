@@ -1,12 +1,12 @@
 <?php
-class Meow_SeoEngineAdmin extends MeowCommon_Admin {
+class Meow_MWSEO_Admin extends MeowCommon_Admin {
 
 	public $core;
 
 	public function __construct( $core ) {
 		$this->core = $core;
 		
-		parent::__construct( SEOENGINE_PREFIX, SEOENGINE_ENTRY, SEOENGINE_DOMAIN, class_exists( 'MeowPro_SeoEngineCore' ) );
+		parent::__construct( SEOENGINE_PREFIX, SEOENGINE_ENTRY, SEOENGINE_DOMAIN, class_exists( 'MeowPro_MWSEO_Core' ) );
 		if ( is_admin() ) {
 			add_action( 'admin_menu', array( $this, 'app_menu' ) );
 
@@ -121,10 +121,6 @@ class Meow_SeoEngineAdmin extends MeowCommon_Admin {
 		wp_set_script_translations( 'seo_engine_seo', 'seo-engine' );
 		wp_enqueue_script('seo_engine_seo' );
 
-		// Load the fonts
-		wp_register_style( 'meow-neko-ui-lato-font', '//fonts.googleapis.com/css2?family=Lato:wght@100;300;400;700;900&display=swap');
-		wp_enqueue_style( 'meow-neko-ui-lato-font' );
-
 		// Localize and options
 		wp_localize_script( 'seo_engine_seo', 'seo_engine_seo', [
 			'api_url' => rest_url( 'seo-engine/v1' ),
@@ -132,7 +128,7 @@ class Meow_SeoEngineAdmin extends MeowCommon_Admin {
 			'plugin_url' => SEOENGINE_URL,
 			'prefix' => SEOENGINE_PREFIX,
 			'domain' => SEOENGINE_DOMAIN,
-			'is_pro' => class_exists( 'MeowPro_SeoEngineCore' ),
+			'is_pro' => class_exists( 'MeowPro_MWSEO_Core' ),
 			'is_registered' => !!$this->is_registered(),
 			'rest_nonce' => wp_create_nonce( 'wp_rest' ),
 			'fabicon_url' => get_site_icon_url(),

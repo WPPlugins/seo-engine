@@ -1,6 +1,6 @@
 <?php
 
-class Meow_SeoEngineCore
+class Meow_MWSEO_Core
 {
 	public $admin = null;
 	public $is_rest = false;
@@ -26,17 +26,16 @@ class Meow_SeoEngineCore
 
 	function init() {
 		// Part of the core, settings and stuff
-		$this->admin = new Meow_SeoEngineAdmin( $this );
+		$this->admin = new Meow_MWSEO_Admin( $this );
 
 		// Only for REST
 		if ( $this->is_rest ) {
-			new Meow_SeoEngineRest( $this, $this->admin );
+			new Meow_MWSEO_Rest( $this, $this->admin );
 		}
 
 		// Dashboard
 		if ( is_admin() ) {
-			new Meow_SeoEngineUI( $this, $this->admin );
-			new Meow_SeoEngineSitemap( $this );
+			new Meow_MWSEO_Sitemap( $this );
 		}
 
 		// Website
@@ -361,7 +360,7 @@ class Meow_SeoEngineCore
 		// Check the readability score.
 		$this->log( "🔠 Checking the readability score." );
 		$number_of_tests++;
-		$readability_module = new Meow_Modules_SeoEngine_Readability();
+		$readability_module = new Meow_MWSEO_Modules_Readability();
 		$readability = $readability_module->calculate_readability( $post->post_content );
 		if ( $readability != 0 ) {
 
@@ -728,7 +727,7 @@ class Meow_SeoEngineCore
 			return false;
 		}
 
-		$magic_fix_module = new Meow_Modules_SeoEngine_Magic_Fix( $post, $this );
+		$magic_fix_module = new Meow_MWSEO_Modules_MagicFix( $post, $this );
 		
 		$fix_to_ignore = get_option( 'seo_kiss_options' )[ 'seo_engine_select_magic_fix' ] ?? [ ];
 		$errors = array_diff( $errors, $fix_to_ignore );
@@ -1003,8 +1002,6 @@ class Meow_SeoEngineCore
 	}
 
 	function get_language_name( $locale ) {
-
-
 		$locale_name_array = [
 			'en_US' => 'English (US)',
 			'en_GB' => 'English (UK)',

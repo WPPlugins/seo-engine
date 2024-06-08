@@ -1,18 +1,18 @@
 <?php
 
-class Meow_Modules_SeoEngine_Ai_Suggestion
+class Meow_MWSEO_Modules_Suggestions
 {
     public static function prompt($post, $field, $customContent = null, $max_tokens = 500, $meta_key_seo_title = '_kiss_seo_title', $meta_key_seo_excerpt = '_kiss_seo_excerpt' ){
 
 		$language = get_option( 'seo_kiss_options', null )[ 'seo_engine_language' ] ?? 'English';
 		$ai_keywords = get_option( 'seo_kiss_options', null )[ 'seo_engine_ai_keywords' ] ?? false;
 
-		$originalContent = $customContent?? Meow_Modules_SeoEngine_Ai_Suggestion::get_post_sample_context( $post );
+		$originalContent = $customContent?? Meow_MWSEO_Modules_Suggestions::get_post_sample_context( $post );
 		$prompt = "";
 		$max_tokens = $max_tokens;
 		$expected_size = 0;
 
-		$core = new Meow_SeoEngineCore();
+		$core = new Meow_MWSEO_Core();
 
 		switch ($field){
 			//EDIT FIELDS
@@ -77,7 +77,7 @@ class Meow_Modules_SeoEngine_Ai_Suggestion
 		}
 
 		$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'max_tokens' => $max_tokens] );
-		$ai_suggestion = Meow_Modules_SeoEngine_Ai_Suggestion::verify_ai_suggestion( $ai_suggestion, $expected_size, $language );
+		$ai_suggestion = Meow_MWSEO_Modules_Suggestions::verify_ai_suggestion( $ai_suggestion, $expected_size, $language );
 		
 
 		//sanitize ai suggestion if needed
@@ -107,7 +107,7 @@ class Meow_Modules_SeoEngine_Ai_Suggestion
 	}
 
 	public static function verify_ai_suggestion( $ai_suggestion, $expected_size, $language ) {
-		$core = new Meow_SeoEngineCore();
+		$core = new Meow_MWSEO_Core();
 		$is_auto_correct_enabled = get_option( 'seo_kiss_options', null )[ 'seo_engine_ai_auto_correct' ] ?? false;
 
 		if ( strlen( $ai_suggestion ) > $expected_size && $expected_size > 0 && $is_auto_correct_enabled) {
