@@ -47,11 +47,6 @@ class Meow_MWSEO_Rest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_settings_reset' ),
 			) );
-			register_rest_route( $this->namespace, '/settings/generate-sitemap', array(
-				'methods' => 'POST',
-				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_generate_sitemap' ),
-			) );
 
 			register_rest_route( $this->namespace, '/post_types', array(
 				'methods' => 'GET',
@@ -158,6 +153,13 @@ class Meow_MWSEO_Rest
 		}
 	}
 
+	#region General
+	function get_param( $request, $key, $default = null ) {
+		$params = $request->get_json_params();
+		return ( array_key_exists( $key, $params ) ) ? $params[$key] : $default;
+	}
+	#endregion
+
 	#region Logs
 	function rest_get_logs() {
 		$logs = $this->core->get_logs();
@@ -206,19 +208,6 @@ class Meow_MWSEO_Rest
 			$success = !!$options;
 			$message = __( $success ? 'OK' : "Could not reset options.", 'seo-engine' );
 			return new WP_REST_Response([ 'success' => $success, 'message' => $message, 'options' => $options ], 200 );
-		}
-		catch ( Exception $e ) {
-			$message = apply_filters( 'mwai_ai_exception', $e->getMessage() );
-			return new WP_REST_Response([ 'success' => false, 'message' => $message ], 500 );
-		}
-	}
-
-	function rest_generate_sitemap() {
-		try {
-			$sitemap = new Meow_MWSEO_Sitemap( $this->core );
-			$path = $sitemap->create_sitemap();
-
-			return new WP_REST_Response([ 'success' => true, 'message' => 'OK', 'path' => $path ], 200 );
 		}
 		catch ( Exception $e ) {
 			$message = apply_filters( 'mwai_ai_exception', $e->getMessage() );
@@ -364,22 +353,45 @@ class Meow_MWSEO_Rest
 	}
 
 	function rest_one_or_last_post( $request ) {
-		$params = $request->get_json_params();
 
-		$post_id = array_key_exists('id', $params) ? $params['id'] : null;
+		$post_id = $this->get_param( $request, 'id', $this->core->get_option( 'preview_post_id', null ) );
+		$this->core->update_option( 'preview_post_id', $post_id );
+
+		$has_featured_image = $this->get_param( $request, 'has_featured_image', false );
+
 		$post = get_post( $post_id );
 		
 		if ( !$post ) {
-			$post = get_posts([
+			
+			$post_search = [
 				'post_type' => 'post',
 				'posts_per_page' => 1,
 				'orderby' => 'date',
 				'order' => 'DESC',
-			])[0];
+			];
+
+			if ( $has_featured_image ) {
+				$post_search['meta_query'] = [
+					[
+						'key' => '_thumbnail_id',
+					],
+				];
+			}
+
+			$post = get_posts( $post_search )[0];
+
+			if ( !$post && $has_featured_image ) {
+				unset( $post_search['meta_query'] );
+				$post = get_posts( $post_search )[0];
+			}
+
 		}
 
 		$featured_image = get_the_post_thumbnail_url( $post->ID, 'full' );
 		$featured_image = $featured_image ? $featured_image : "https://placehold.co/1200x630?text=No+Featured+Image";
+		$featured_image = apply_filters( 'seo_engine_social_networks_featured_image', $featured_image, $post->ID );
+
+		
 
 		return new WP_REST_Response( [
 			'success' => true,

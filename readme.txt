@@ -3,8 +3,8 @@ Contributors: TigrouMeow
 Tags: seo, ai, google, search, optimization
 Donate link: https://meowapps.com/donation/
 Requires at least: 6.0
-Tested up to: 6.5
-Stable tag: 0.3.0
+Tested up to: 6.6
+Stable tag: 0.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,6 +57,10 @@ Replace all the files. Nothing else to do.
 Nothing yet.
 
 == Changelog ==
+
+= 0.3.1 (2024/07/07) =
+* Update: Various fixes and enhancements related to sitemaps.
+* Update: Enhancements related to Social Posts.
 
 = 0.3.0 (2024/06/08) =
 * Add: Clear logs functionality.

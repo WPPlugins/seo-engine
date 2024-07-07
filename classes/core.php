@@ -34,8 +34,16 @@ class Meow_MWSEO_Core
 		}
 
 		// Dashboard
-		if ( is_admin() ) {
-			new Meow_MWSEO_Sitemap( $this );
+		$use_mwseo_sitemap = $this->get_option( 'seo_engine_sitemap', false );
+		if ( $use_mwseo_sitemap ) {
+			add_filter(
+				'init',
+				function() {
+					$provider = new Meow_MWSEO_Sitemap( $this );
+					wp_register_sitemap_provider( SEOENGINE_DOMAIN, $provider );
+				}
+			);
+
 		}
 
 		// Website
@@ -803,7 +811,7 @@ class Meow_MWSEO_Core
 	function sanitized_options(){
 		$options = $this->get_all_options();
 		
-		$options['seo_engine_posts_types'] = $this->make_post_type_list( $this->get_post_types() );
+		$options['seo_engine_post_types'] = $this->make_post_type_list( $this->get_post_types() );
 
 		if ( $options['seo_engine_language'] == 'auto' || empty( $options['seo_engine_language'] ) ) {
 			$options['seo_engine_language'] = $this->get_language_name( get_locale() ) ?? 'English';
@@ -844,16 +852,12 @@ class Meow_MWSEO_Core
 		}
 
 		// SE Ranking
-		if( !$options['seo_engine_google_ranking'] ) {
-			$options['seo_engine_ai_web_scraping'] = false;
-		}
 
 
 		// Sitemap
-		if( !$options['seo_engine_sitemap'] ) {
-			$options['seo_engine_sitemap_on_update'] = false;
-		}
+		if ( $options['seo_engine_disable_wp_sitemap'] ) {
 
+		}
 
 		// (HIDE) Temporary disable the Search Engine related features
 		$options['seo_engine_google_ranking'] = false;
@@ -870,7 +874,7 @@ class Meow_MWSEO_Core
 			//POST TYPES
 			'seo_engine_default_post_type' => 'post',
 			'seo_engine_posts_limit' => 10,
-			'seo_engine_posts_types' => $this->make_post_type_list( $this->get_post_types() ),
+			'seo_engine_post_types' => $this->make_post_type_list( $this->get_post_types() ),
 			'seo_engine_select_post_types' => ['post'],
 
 			//PREFERENCES
@@ -884,7 +888,14 @@ class Meow_MWSEO_Core
 
 			//SITEMAP
 			'seo_engine_sitemap' => false,
-			'seo_engine_sitemap_on_update' => true,
+			'seo_engine_disable_wp_sitemap' => false,
+			'seo_engine_sitemap_exclude_users_provider' => false,
+			'seo_engine_sitemap_exclude_posts_provider' => false,
+			'seo_engine_sitemap_exclude_taxonomies_provider' => false,
+			'seo_engine_sitemap_excluded_post_types' => [],
+			'seo_engine_sitemap_excluded_taxonomies' => [],
+			'seo_engine_sitemap_excluded_post_ids' => [],
+
 
 			//SNS
 			'seo_engine_social_networks' => false,
@@ -943,7 +954,7 @@ class Meow_MWSEO_Core
 	}
 
 	function update_option( $option, $value ) {
-		$options = $this->get_all_options( true );
+		$options = $this->get_all_options();
 		$options[$option] = $value;
 		return $this->update_options( $options );
 	}

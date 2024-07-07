@@ -1,75 +1,95 @@
 <?php
 
-class Meow_MWSEO_Sitemap
+class Meow_MWSEO_Sitemap extends WP_Sitemaps_Provider
 {
   private $core = null;
 
   public function __construct( $core )
   {
     $this->core = $core;
-
-    if ( $this->core->get_option( 'seo_engine_sitemap_on_update', true ) ) {
-      add_action( 'save_post', array( $this, 'create_sitemap_callback' ), 10, 3 );
-      add_filter( 'robots_txt', array( $this, 'add_sitemap_to_robots' ), 10, 1 );
-    }
+    $this->init();
   }
 
-  // Add sitemap to robots.txt
-  public function add_sitemap_to_robots( $output )
+  function init(  )
   {
-    // Remove existing Sitemap line
-    $output = preg_replace( "/Sitemap: .*/", "", $output );
-
-    // Append new Sitemap line
-    $output .= "Sitemap: " . $this->core->get_option( 'sitemap_path' ) . "\n";
-    return $output;
-  }
-
-  // Callback function to create sitemap on post save
-  public function create_sitemap_callback( $post_id, $post, $update )
-  {
-    if ( wp_is_post_revision( $post_id ) || $post->post_status != 'publish' ) {
+    $disabled = $this->core->get_option( 'seo_engine_disable_wp_sitemap', false );
+    if ( $disabled ) {
+      add_filter( 'wp_sitemaps_enabled', '__return_false' );
       return;
     }
-    $this->core->log( '🗺️ Sitemap was generated automatically.' );
-    $this->create_sitemap();
+
+    // Excluding Providers
+    $excluded_providers = [
+      $this->core->get_option( 'seo_engine_sitemap_exclude_users_provider', false ) ? 'users' : null,
+      $this->core->get_option( 'seo_engine_sitemap_exclude_posts_provider', false ) ? 'posts' : null,
+      $this->core->get_option( 'seo_engine_sitemap_exclude_taxonomies_provider', false ) ? 'taxonomies' : null,
+    ];
+
+    add_filter( 
+      'wp_sitemaps_add_provider',
+      function ( $provider, $name ) use ( $excluded_providers ) {
+        if ( in_array( $name, $excluded_providers ) ) {
+          return false;
+        }
+
+        return $provider;
+      },
+      10,
+      2
+     );
+
+    //Exclude Post Types
+    $excluded_post_types = $this->core->get_option( 'seo_engine_sitemap_excluded_post_types', [] );
+    add_filter( 
+      'wp_sitemaps_post_types',
+      function ( $post_types ) use ( $excluded_post_types ) {
+        return array_values( array_diff( $post_types, $excluded_post_types ) );
+      }
+     );
+
+    //Exclude Taxonomies
+    $excluded_taxonomies = $this->core->get_option( 'seo_engine_sitemap_excluded_taxonomies', [] );
+    add_filter( 
+      'wp_sitemaps_taxonomies',
+      function ( $taxonomies ) use ( $excluded_taxonomies ) {
+        return array_values( array_diff( $taxonomies, $excluded_taxonomies ) );
+      }
+     );
+
+
+    //Exclude specific posts
+    $excluded_posts = $this->core->get_option( 'seo_engine_sitemap_excluded_post_ids', [] );
+    try {
+      $excluded_posts = array_map( 'intval', $excluded_posts );
+    } catch ( Exception $e ) {
+      $excluded_posts = [];
+      $this->core->log( '❌ ( Sitemap ) Error parsing excluded post ids.' );
+    }
+    add_filter( 
+      'wp_sitemaps_posts_query_args',
+      function ( $args, $post_type ) use ( $excluded_posts ) {
+        if ( $post_type !== 'post' ) {
+          return $args;
+        }
+        $args['post__not_in'] = isset( $args['post__not_in'] ) ? $args['post__not_in'] : array(  );
+        $args['post__not_in'] = array_merge( $args['post__not_in'], $excluded_posts );
+
+        return $args;
+      },
+      10,
+      2
+     );
   }
 
-  // Function to generate the sitemap
-  public function create_sitemap()
+  public function get_url_list( $page, $post_type = null )
   {
-    $postsForSitemap = get_posts( array(
-      'numberposts' => -1,
-      'orderby' => 'modified',
-      'post_type' => array( 'post', 'page' ),
-      'order' => 'DESC'
-    ) );
+    $urls = parent::get_url_list( $page, $post_type );
+    return $urls;
+  }
 
-    $sitemap = '<?xml version="1.0" encoding="UTF-8"?>
-    <?xml-stylesheet type="text/xsl" href="' . SEOENGINE_URL . 'classes/sitemap-style.xsl"?>
-    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
-
-    foreach ( $postsForSitemap as $post ) {
-      setup_postdata( $post );
-      $postdate = explode( " ", $post->post_modified );
-      $sitemap .= "
-      <url>
-        <loc>" . get_permalink( $post->ID ) . "</loc>
-        <priority>1</priority>
-        <lastmod>" . $postdate[0] . "</lastmod>
-        <changefreq>daily</changefreq>
-      </url>";
-    }
-
-    $sitemap .= '
-    </urlset>';
-
-    $fp = fopen( ABSPATH . "sitemap.xml", 'w' );
-    fwrite( $fp, $sitemap );
-    fclose( $fp );
-
-    $this->core->update_option( 'sitemap_path', realpath( ABSPATH . "sitemap.xml" ) );
-
-    return realpath( ABSPATH . "sitemap.xml" );
+  public function get_max_num_pages( $object_subtype = '' )
+  {
+    $max_pages = parent::get_max_num_pages( $object_subtype );
+    return $max_pages;
   }
 }
