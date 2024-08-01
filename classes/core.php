@@ -124,6 +124,9 @@ class Meow_MWSEO_Core
 	}
 
 	function log( $data = null ) {
+		$enabled = $this->get_option( 'seo_engine_logs', false );
+		if ( !$enabled ) { return; }
+
 		$log_file_path = $this->get_logs_path();
 		$fh = @fopen( $log_file_path, 'a' );
 		if ( !$fh ) { return false; }
@@ -885,6 +888,7 @@ class Meow_MWSEO_Core
 			'seo_engine_analyze_on_update' => false,
 			'seo_engine_analyze_buffer' => 10,
 			'seo_engine_analyze_buffer_interval' => 0,
+			'seo_engine_logs' => false,
 
 			//SITEMAP
 			'seo_engine_sitemap' => false,
