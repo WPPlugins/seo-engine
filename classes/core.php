@@ -1071,7 +1071,45 @@ class Meow_MWSEO_Core
 			throw new Exception( 'AI Engine is not available.' );
 		}
 
-		$prompt  = "Here is the product: {PRODUCT}\n\nBased on the product, write a description of this product (between 120 and 240 words), a short description (between 20-49 words), a SEO-friendly title, and tags (separated by commas). Write it in {LANGUAGE}.";
+		$product_id = $params['post_id'];
+		$product = get_post( $product_id );
+
+		$product_data = [
+			'id' => $product_id,
+			'title' => $product->post_title,
+			'description' => $product->post_content,
+			'short_description' => $product->post_excerpt,
+			'categories' => wp_get_post_terms( $product_id, 'product_cat', array( 'fields' => 'names' ) ),
+			'tags' => wp_get_post_terms( $product_id, 'product_tag', array( 'fields' => 'names' ) ),
+			'attributes' => wc_get_product( $product_id )->get_attributes(),
+			'price' => wc_get_product( $product_id )->get_price(),
+		];
+
+
+		// Use Vision if enabled
+		$use_vision = $params['vision'];
+		$vision_result = null;
+		if ( $use_vision ) {
+			$product_image = get_post_meta( $product_id, '_thumbnail_id', true );
+			if ( $product_image ) {
+				$url = wp_get_attachment_url( $product_image );
+				$prompt = "Describe what is seen in this image.";
+
+				$vision_result = $mwai->simpleVisionQuery( $prompt, $url, null, [ 'image_remote_upload' => 'url', 'scope' => 'seo-engine' ] );
+			}
+		}
+		
+
+		$prompt  = "Based on the product, write a description of this product (between 120 and 240 words), a short description (between 20-49 words), a SEO-friendly title, and tags (separated by commas). SEO and sales focused. Write it in {LANGUAGE}.";
+
+		$prompt .= "\n\nHere are the user provided details about the product: {PRODUCT}.";
+
+		$prompt .= "\n\nHere are the details extracted from the product data: " . json_encode( $product_data );
+
+		if ( $vision_result ) {
+			$prompt .= "\n\nAlso, here is what is seen in the product image: " . $vision_result;
+		}
+
 		$prompt  = apply_filters( 'mwseo_woo_product_prompt', $prompt );
 		$prompt .= "Use this keys: description, short_description, seo_title, tags.";
 
