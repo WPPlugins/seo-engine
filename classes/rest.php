@@ -2222,15 +2222,20 @@ class Meow_MWSEO_Rest
 
 			return new WP_REST_Response( [
 				'success' => true,
-				'data' => $data
+				'data' => $data,
+				'has_error' => false,
+				'error_message' => null
 			], 200 );
 
 		}
 		catch ( Exception $e ) {
+			// Return error in the same format as success, but with has_error flag
 			return new WP_REST_Response( [
-				'success' => false,
-				'message' => $e->getMessage()
-			], 500 );
+				'success' => true,
+				'data' => array(),
+				'has_error' => true,
+				'error_message' => $e->getMessage()
+			], 200 );
 		}
 	}
 
@@ -2238,7 +2243,7 @@ class Meow_MWSEO_Rest
 	function rest_get_google_analytics_summary( $request ) {
 		try {
 			$params = $request->get_json_params();
-			
+
 			$start_date = isset( $params['start_date'] ) ? $params['start_date'] : null;
 			$end_date = isset( $params['end_date'] ) ? $params['end_date'] : null;
 
@@ -2246,14 +2251,18 @@ class Meow_MWSEO_Rest
 
 			return new WP_REST_Response( [
 				'success' => true,
-				'data' => $data
+				'data' => $data,
+				'has_error' => false,
+				'error_message' => null
 			], 200 );
 
 		} catch ( Exception $e ) {
 			return new WP_REST_Response( [
-				'success' => false,
-				'message' => $e->getMessage()
-			], 500 );
+				'success' => true,
+				'data' => array(),
+				'has_error' => true,
+				'error_message' => $e->getMessage()
+			], 200 );
 		}
 	}
 
@@ -2261,7 +2270,7 @@ class Meow_MWSEO_Rest
 	function rest_get_google_analytics_top_posts( $request ) {
 		try {
 			$params = $request->get_json_params();
-			
+
 			$args = array(
 				'start_date' => isset( $params['start_date'] ) ? $params['start_date'] : null,
 				'end_date' => isset( $params['end_date'] ) ? $params['end_date'] : null,
@@ -2272,14 +2281,18 @@ class Meow_MWSEO_Rest
 
 			return new WP_REST_Response( [
 				'success' => true,
-				'data' => $data
+				'data' => $data,
+				'has_error' => false,
+				'error_message' => null
 			], 200 );
 
 		} catch ( Exception $e ) {
 			return new WP_REST_Response( [
-				'success' => false,
-				'message' => $e->getMessage()
-			], 500 );
+				'success' => true,
+				'data' => array(),
+				'has_error' => true,
+				'error_message' => $e->getMessage()
+			], 200 );
 		}
 	}
 
@@ -2294,10 +2307,12 @@ class Meow_MWSEO_Rest
 			], 200 );
 
 		} catch ( Exception $e ) {
+			// Note: Realtime errors are not fatal, just return empty data
+			// The main data/summary/top_posts will show the error
 			return new WP_REST_Response( [
-				'success' => false,
-				'message' => $e->getMessage()
-			], 500 );
+				'success' => true,
+				'data' => array()
+			], 200 );
 		}
 	}
 

@@ -4,7 +4,7 @@ Tags: seo, ai, analytics, google, optimization
 Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 6.8
-Stable tag: 0.4.5
+Stable tag: 0.4.6
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -180,29 +180,29 @@ SEO Engine works with Polylang, including post filtering and automatic AI langua
 
 == Changelog ==
 
-= 0.4.5 (2025/10/22) =
-🥳 This is the biggest update in SEO Engine’s history — a complete redesign from the ground up! Every part of the plugin has been improved: UI, performance, intelligence, analytics, and the overall experience. Expect faster load times, cleaner layouts, smarter AI, and a more reliable SEO workflow than ever before.
-Add: Magic Fix 2.0 with smarter ALT-text generation, internal-link suggestions, and a new “Find All Solutions” button.
-Fix: Grammar & typo fixer rebuilt with HTML-aware context matching and full-content caching.
-Info: Unified AI engine replaces the old Magic Fix system.
-Add: Plausible Analytics integration alongside Google Analytics and Private Analytics.
-Add: Daily Insights feature summarizing your SEO and traffic performance.
-Add: AI Bot Tracking to monitor visits from GPTBot, Claude, Gemini, and more.
-Add: New AI-powered checks for readability, topic completeness, structure quality, and originality.
-Add: Smart caching, in-place Quick & Full Analysis, and Clear AI Cache tool.
-Update: Revamped charts, improved filters, faster UI, and clearer scoring.
-Fix: Non-ASCII permalink encoding and analysis buffer issues resolved.
-Add: Meta Robots Tag validation and improved schema integrity checks.
-Fix: Canonical URL and structured-data handling across post types.
-Update: Simplified Maintenance section, lowered thresholds, and removed PHP warnings.
-Add: Autosave support for AI-generated product content plus improved Vision AI for WooCommerce.
-Fix: WooCommerce AI field mapping and error handling improved.
-Info: WooCommerce AI remains available for free following feedback.
-Add: Complete UI redesign for Content SEO and Scoring System — faster, cleaner, and modular.
-Update: Dashboard layout, icons, color system, and filters refined.
-Fix: Major performance boost with smarter caching and fewer API calls.
-Add: Smarter penalty-based scoring system with post-type thresholds.
-Update: Entire codebase modernized for stability, memory use, and Meow Apps architecture alignment.
+= 0.4.6 (2025/10/22) =
+* 🥳 This is the biggest update in SEO Engine’s history! A complete redesign from the ground up! Every part of the plugin has been improved: UI, performance, intelligence, analytics, and the overall experience.
+* Add: Magic Fix 2.0 with smarter ALT-text generation, internal-link suggestions, and a new “Find All Solutions” button.
+* Fix: Grammar & typo fixer rebuilt with HTML-aware context matching and full-content caching.
+* Info: Unified AI engine replaces the old Magic Fix system.
+* Add: Plausible Analytics integration alongside Google Analytics and Private Analytics.
+* Add: Daily Insights feature summarizing your SEO and traffic performance.
+* Add: AI Bot Tracking to monitor visits from GPTBot, Claude, Gemini, and more.
+* Add: New AI-powered checks for readability, topic completeness, structure quality, and originality.
+* Add: Smart caching, in-place Quick & Full Analysis, and Clear AI Cache tool.
+* Update: Revamped charts, improved filters, faster UI, and clearer scoring.
+* Fix: Non-ASCII permalink encoding and analysis buffer issues resolved.
+* Add: Meta Robots Tag validation and improved schema integrity checks.
+* Fix: Canonical URL and structured-data handling across post types.
+* Update: Simplified Maintenance section, lowered thresholds, and removed PHP warnings.
+* Add: Autosave support for AI-generated product content plus improved Vision AI for WooCommerce.
+* Fix: WooCommerce AI field mapping and error handling improved.
+* Info: WooCommerce AI remains available for free following feedback.
+* Add: Complete UI redesign for Content SEO and Scoring System — faster, cleaner, and modular.
+* Update: Dashboard layout, icons, color system, and filters refined.
+* Fix: Major performance boost with smarter caching and fewer API calls.
+* Add: Smarter penalty-based scoring system with post-type thresholds.
+* Update: Entire codebase modernized for stability, memory use, and Meow Apps architecture alignment.
 
 = 0.4.3 (2025/10/10) =
 * Add: Vision and product details features to WooCommerce AI.
