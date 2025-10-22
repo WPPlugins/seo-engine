@@ -4,7 +4,7 @@ Tags: seo, ai, analytics, google, optimization
 Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 6.8
-Stable tag: 0.4.4
+Stable tag: 0.4.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -13,134 +13,120 @@ Modern, AI-powered SEO for WordPress. No bloat, just results.
 
 == Description ==
 
-SEO Engine is the lightweight, intelligent SEO solution for WordPress. Built from scratch for modern websites, it combines powerful AI with clean code to help you rank better without slowing down your site.
+**SEO Engine is the lightweight, intelligent SEO solution for WordPress.** Built from scratch for modern websites, it combines powerful AI with clean code to help you rank better without slowing down your site. 
 
-Stop fighting bloated SEO plugins that promise everything while turning your WordPress into a slower experience. SEO Engine focuses on what actually matters: **Content Quality** and **Technical Excellence**.
+Stop fighting bloated SEO plugins that promise everything while turning your WordPress into a slower experience! 😘
+
+SEO Engine focuses on what actually matters: **Content Quality** and **Technical Excellence**.
 
 == Core Modules ==
 
-🎯 **Content SEO**
+🏝️ **Content SEO**
 Analyze and optimize your content with AI-powered insights. Get real-time scores, actionable suggestions, and automated fixes—all from one clean dashboard.
 
-🔧 **Technical SEO**
+🛠️ **Technical SEO**
 Handle sitemaps, robots.txt, canonical URLs, meta tags, and structured data. Everything search engines need, without the complexity.
 
-📊 **Analytics & Tracking**
-Connect to Google Analytics, Plausible Analytics, or use built-in privacy-friendly tracking. Monitor AI bot visits, Core Web Vitals, and performance—all in one place.
+🎯 **Analytics & Tracking**
+Connect to Google Analytics, Plausible Analytics, or use built-in privacy-friendly tracking. Monitor AI bot visits, Core Web Vitals, and performance, all in one place.
 
-== Content SEO ==
+== 🏝️ Content SEO ==
 
 Your content is your SEO foundation. SEO Engine helps you write better, rank higher, and engage readers.
 
-**Smart Analysis**
-* **AI-Powered Scoring**: Get A-F grades based on modern SEO best practices
-* **Readability Checks**: Flesch Reading Ease scores via AI
-* **Topic Completeness**: Ensure comprehensive coverage of your subject
-* **Structure Quality**: Analyze headings, paragraphs, and content depth
-* **Originality & Personality**: Stand out from generic content
+**Smart Analysis:**
 
-**Magic Fix** ✨
-Click a button, fix your SEO issues instantly:
+* AI-Powered Scoring
+* Readability Checks
+* Topic Completeness
+* Structure Quality
+* Originality & Personality
+
+**Bulk Operations:**
+
+* Analyze hundreds of posts at once
+* Filter by score, status, or post type
+* Export reports for team collaboration
+* Import from Yoast or RankMath seamlessly
+
+**Multi-Language:**
+
+* Works with Polylang and WPML
+* Automatic language detection for AI suggestions
+* Per-language SEO optimization
+
+**Magic Fix:**
+
 * Generate optimized titles and meta descriptions
 * Fix grammar and typos with HTML-aware context
 * Add internal links with smart suggestions
 * Optimize ALT text for images
 * Improve readability and structure
 
-**Bulk Operations**
-* Analyze hundreds of posts at once
-* Filter by score, status, or post type
-* Export reports for team collaboration
-* Import from Yoast or RankMath seamlessly
+== 🛠️ Technical SEO ==
 
-**Multi-Language Support**
-* Works with Polylang for multilingual sites
-* Automatic language detection for AI suggestions
-* Per-language SEO optimization
+* Smart Sitemaps
+* Robots.txt Editor
+* Canonical URLs
+* Meta Tags
+* Structured Data
 
-== Technical SEO ==
-
-Clean, efficient technical SEO without installing five different plugins.
-
-**Essentials**
-* **Smart Sitemaps**: Faster and cleaner than WordPress core
-* **Robots.txt Editor**: Modify safely without breaking your site
-* **Canonical URLs**: Prevent duplicate content issues
-* **Meta Tags**: Full control over titles, descriptions, robots
-* **Structured Data**: Schema.org markup ready
-* **Redirects**: Handle URL changes properly
-
-**WooCommerce Integration**
-* Product SEO optimization
-* AI-powered product descriptions
-* Schema markup for products
-* Vision API for product images
-
-== Analytics & Tracking ==
+== 🎯 Analytics & Tracking ==
 
 Understand your traffic, monitor performance, all from your WordPress dashboard.
 
-**Multiple Data Sources**
-* **Google Analytics**: Connect directly via Google Cloud (no middlemen)
-* **Plausible Analytics**: Privacy-friendly alternative (cloud or self-hosted)
-* **Private Analytics**: Built-in tracking with full data ownership
-* Switch between sources or combine them
+**Multiple Data Sources:**
 
-**What You Can Track**
+* Google Analytics: Connect directly via Google Cloud
+* Plausible Analytics: Privacy-friendly alternative
+* Private Analytics: Built-in tracking with full data ownership
+* Switch between sources or... combine them!
+
+**What You Can Track:**
+
 * Visits, unique visitors, bounce rates
 * Top performing posts and pages
 * Traffic by country and source
 * Core Web Vitals from PageSpeed Insights
 * Real-time performance monitoring
 
-**AI Bot Tracking**
-Know which AI systems are visiting your content:
+**AI Bot Tracking:**
+
 * OpenAI (GPTBot, ChatGPT)
 * Anthropic (Claude)
-* Google (Gemini, Bard)
-* Perplexity, Meta, Microsoft, and more
-* Track visits per post and export data
-
-**Daily Insights**
-Get automated daily summaries of your SEO performance and traffic trends.
+* Google (Gemini)
+* Perplexity, Meta, Microsoft, and more!
 
 == Intelligence Features ==
 
-When paired with **AI Engine**, SEO Engine becomes your content optimization assistant.
-
-**AI-Powered Features** (Requires AI Engine)
+* Get automated daily summaries
 * Generate meta descriptions automatically
 * Suggest relevant keywords
 * Rewrite content for better readability
 * Bulk-optimize your entire site
 * Multi-language content generation
 
-**Smart Caching**
-AI results are cached to save API costs and improve performance. Clear the cache when you need fresh suggestions.
-
 == Pro Features ==
 
-Some advanced features require [SEO Engine Pro](https://meowapps.com/seo-engine/):
-
-* **Magic Fix**: One-click automated SEO fixes
-* **WooCommerce AI**: Product optimization and vision API
-* **Search Engine Ranking**: Track your position in search results
-* **Advanced Analytics**: Extended reporting and insights
-* **Priority Support**: Get help from our team
+* Magic Fix
+* WooCommerce AI
+* Search Engine Ranking
+* Advanced Analytics
+* Priority Support
 
 == Why SEO Engine? ==
 
 **Performance First**
-Built from the ground up with modern code. No legacy bloat, no unnecessary features. Just clean, fast SEO.
+Built from the ground up with modern code. No legacy bloat, no unnecessary features. Just clean, fast SEO, with a modern UI.
 
 **AI-Powered**
-Smart suggestions that actually help. Not "AI" slapped on as marketing—genuinely useful automation.
+Smart suggestions that actually help. Not "AI" slapped on as marketing, genuinely useful automation.
 
 **Privacy-Friendly**
 Choose between Google Analytics, Plausible, or fully private tracking. You control your data.
 
 **Developer Friendly**
-Clean APIs, WordPress hooks, and modern React UI. Extend it your way.
+Clean APIs, WordPress hooks. Extend it your way.
 
 **Constantly Evolving**
 Weekly updates based on real user feedback. We listen, we improve.
@@ -194,7 +180,7 @@ SEO Engine works with Polylang, including post filtering and automatic AI langua
 
 == Changelog ==
 
-= 0.4.4 (2025/10/22) =
+= 0.4.5 (2025/10/22) =
 🥳 This is the biggest update in SEO Engine’s history — a complete redesign from the ground up! Every part of the plugin has been improved: UI, performance, intelligence, analytics, and the overall experience. Expect faster load times, cleaner layouts, smarter AI, and a more reliable SEO workflow than ever before.
 Add: Magic Fix 2.0 with smarter ALT-text generation, internal-link suggestions, and a new “Find All Solutions” button.
 Fix: Grammar & typo fixer rebuilt with HTML-aware context matching and full-content caching.

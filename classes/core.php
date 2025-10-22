@@ -115,11 +115,6 @@ class Meow_MWSEO_Core
 			$this->googleanalytics_module = new Meow_MWSEO_Modules_GoogleAnalytics( $this );
 		}
 
-		// Plausible Analytics
-		if ( class_exists( 'Meow_MWSEO_Modules_PlausibleAnalytics' ) ) {
-			$this->plausibleanalytics_module = new Meow_MWSEO_Modules_PlausibleAnalytics( $this );
-		}
-
 		// MCP integration - check both class and global variable
 		if ( class_exists( 'Meow_MWAI_Core' ) || isset( $GLOBALS['mwai'] ) ) {
 			new Meow_MWSEO_MCP( $this );
@@ -1797,29 +1792,29 @@ class Meow_MWSEO_Core
 
 	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_plausible_analytics_data( $args = array() ) {
-		if ( !isset( $this->plausibleanalytics_module ) ) {
+		if ( !isset( $this->pro->plausible_analytics ) ) {
 			return array();
 		}
 
-		return $this->plausibleanalytics_module->get_data( $args );
+		return $this->pro->plausible_analytics->get_data( $args );
 	}
 
 	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_plausible_analytics_summary( $start_date = null, $end_date = null ) {
-		if ( !isset( $this->plausibleanalytics_module ) ) {
+		if ( !isset( $this->pro->plausible_analytics ) ) {
 			return array();
 		}
 
-		return $this->plausibleanalytics_module->get_summary( $start_date, $end_date );
+		return $this->pro->plausible_analytics->get_summary( $start_date, $end_date );
 	}
 
 	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_plausible_analytics_top_posts( $start_date = null, $end_date = null, $limit = 10 ) {
-		if ( !isset( $this->plausibleanalytics_module ) ) {
+		if ( !isset( $this->pro->plausible_analytics ) ) {
 			return array();
 		}
 
-		return $this->plausibleanalytics_module->get_top_posts( $start_date, $end_date, $limit );
+		return $this->pro->plausible_analytics->get_top_posts( $start_date, $end_date, $limit );
 	}
 
 	#endregion
