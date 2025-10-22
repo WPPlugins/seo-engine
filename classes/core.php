@@ -5,28 +5,36 @@ class Meow_MWSEO_Core
 	public $admin = null;
 	public $is_rest = false;
 	public $site_url = null;
+	public $pro = null; // Premium features
 
+	// TODO: Migrate to _mwseo_title
 	public $meta_key_seo_title = '_kiss_seo_title';
+	// TODO: Migrate to _mwseo_excerpt
 	public $meta_key_seo_excerpt = '_kiss_seo_excerpt';
+	// TODO: Migrate to _mwseo_ignore
 	public $meta_key_skip = '_kiss_seo_ignore';
-	public $meta_key_seo_keywords = '_seo_ai_keywords';
+	public $meta_key_seo_keywords = '_mwseo_keywords';
 
 	private $old_option_name = 'seo_kiss_options';
 	private $option_name = 'mwseo_options';
 
 	private $sitemap_module = null;
+	private $schema_module = null;
 	private $insights_module = null;
 	private $analytics_module = null;
 	private $googleanalytics_module = null;
 
 	public function __construct() {
+		global $mwseo_core;
+		$mwseo_core = $this;
+
 		$this->site_url = get_site_url();
 		$this->is_rest = MeowCommon_Helpers::is_rest();
 
 		add_action( 'plugins_loaded', array( $this, 'init' ) );
 
-		$analyze_on_update = $this->get_option( 'analyze_on_update', false );
-		if ( $analyze_on_update ) {
+		$analyze_on_update = $this->get_option( 'analyze_on_update', 'none' );
+		if ( $analyze_on_update !== 'none' && $analyze_on_update !== false ) {
 			add_action( 'save_post', array( $this, 'analyze_on_update' ), 10, 3 );
 		}
 	}
@@ -68,6 +76,7 @@ class Meow_MWSEO_Core
 		//add_filter( 'wp_title', [ $this, 'render_title' ], 10, 2 );
 		add_filter( 'pre_get_document_title', [ $this, 'render_title' ], 99, 1 );
 		add_action( 'wp_head', [ $this, 'render_description' ], 99, 0 );
+
 		add_action( 'init', [ $this, 'reject_gptbot_user_agent' ], 99, 0 );
 
 
@@ -78,12 +87,17 @@ class Meow_MWSEO_Core
 
 		// Advanced Core
 		if ( class_exists( 'MeowPro_MWSEO_Core' ) ) {
-			new MeowPro_MWSEO_Core( $this );
+			$this->pro = new MeowPro_MWSEO_Core( $this );
 		}
 
 		// Insights
 		if ( class_exists( 'Meow_MWSEO_Modules_Insights' ) ) {
 			$this->insights_module = new Meow_MWSEO_Modules_Insights( $this );
+		}
+
+		// Schema
+		if ( class_exists( 'Meow_MWSEO_Modules_Schema' ) ) {
+			$this->schema_module = new Meow_MWSEO_Modules_Schema( $this );
 		}
 
 		// Analytics
@@ -99,6 +113,11 @@ class Meow_MWSEO_Core
 		// Google Analytics
 		if ( class_exists( 'Meow_MWSEO_Modules_GoogleAnalytics' ) ) {
 			$this->googleanalytics_module = new Meow_MWSEO_Modules_GoogleAnalytics( $this );
+		}
+
+		// Plausible Analytics
+		if ( class_exists( 'Meow_MWSEO_Modules_PlausibleAnalytics' ) ) {
+			$this->plausibleanalytics_module = new Meow_MWSEO_Modules_PlausibleAnalytics( $this );
 		}
 
 		// MCP integration - check both class and global variable
@@ -217,8 +236,10 @@ class Meow_MWSEO_Core
 	}
 
 
-	function reject_gptbot_user_agent() {
+	function reject_gptbot_user_agent()
+	{
 		$disallow_gpt_bot = $this->get_option( 'disallow_gpt_bot', false );
+
 		if ( $disallow_gpt_bot && isset($_SERVER[ 'HTTP_USER_AGENT' ]) && strpos( $_SERVER[ 'HTTP_USER_AGENT' ], 'GPTBot' ) !== false ) {
 			$this->log( '🤖 GPTBot has been detected and blocked.');
 			header( 'HTTP/1.1 403 Forbidden' );
@@ -301,37 +322,110 @@ class Meow_MWSEO_Core
 	function analyze_on_update( $post_id, $post, $update ) {
 		global $mwseo_score;
 		if ( $mwseo_score ) {
-			$result = $mwseo_score->calculate( $post );
+			$analyze_on_update = $this->get_option( 'analyze_on_update', 'none' );
+			// Determine analysis type: 'quick' or 'full'
+			$analysis_type = ( $analyze_on_update === 'quick' ) ? 'quick' : 'full';
+
+			$result = $mwseo_score->calculate( $post, $analysis_type );
 			// Save the results
-			update_post_meta( $post->ID, '_seo_score', $result['score'] );
-			update_post_meta( $post->ID, '_seo_status', $result['status'] );
-			update_post_meta( $post->ID, '_seo_message', $result['message'] );
-			update_post_meta( $post->ID, '_seo_codes', isset( $result['errors']['codes'] ) ? $result['errors']['codes'] : [] );
+			update_post_meta( $post->ID, '_mwseo_score', $result['score'] );
+			update_post_meta( $post->ID, '_mwseo_status', $result['status'] );
+			update_post_meta( $post->ID, '_mwseo_message', $result['message'] );
+			update_post_meta( $post->ID, '_mwseo_codes', isset( $result['errors']['codes'] ) ? $result['errors']['codes'] : [] );
 		}
 	}
 
 
 	// Decides whether or not the post is SEO-friendly or not.
-	function calculate_seo_score( $post ) {
+	function calculate_seo_score( $post, $analysis_type = 'full' ) {
 		global $mwseo_score;
 		if ( !$mwseo_score ) {
 			return [ 'status' => 'error', 'message' => 'Score module not initialized.' ];
 		}
-		
-		if ( get_post_meta( $post->ID, '_seo_status', true ) === 'skip' ) {
+
+		if ( get_post_meta( $post->ID, '_mwseo_status', true ) === 'skip' ) {
 			$this->log( "🚫 Post (#{$post->ID}) was skipped." );
 			return [ 'status' => 'skip', 'message' => 'Skipped.' ];
 		}
-		
-		$result = $mwseo_score->calculate( $post );
-		
-		// Save the results
-		update_post_meta( $post->ID, '_seo_score', $result['score'] );
-		update_post_meta( $post->ID, '_seo_status', $result['status'] );
-		update_post_meta( $post->ID, '_seo_message', $result['message'] );
-		update_post_meta( $post->ID, '_seo_codes', isset( $result['errors']['codes'] ) ? $result['errors']['codes'] : [] );
-		
-		return $result;
+
+		// Clear magic fix markers before re-analysis
+		$this->clear_magic_fix_markers( $post->ID );
+
+		// Calculate SEO score with analysis type ('quick' or 'full')
+		$result = $mwseo_score->calculate( $post, $analysis_type );
+
+		// Save results
+		update_post_meta( $post->ID, '_mwseo_analysis', $result );
+
+		// Also save denormalized meta for sorting/filtering
+		update_post_meta( $post->ID, '_mwseo_overall', $result['overall'] );
+		// Note: cq and tech are legacy pillar scores, removed in v3
+		update_post_meta( $post->ID, '_mwseo_updated', time() );
+
+		// Maintain backward compatibility with old meta keys
+		$status = $this->get_status_from_score( $result );
+		$message = $this->get_message_from_score( $result );
+		$codes = $this->get_codes_from_score( $result );
+
+		update_post_meta( $post->ID, '_mwseo_score', $result['overall'] );
+		update_post_meta( $post->ID, '_mwseo_status', $status );
+		update_post_meta( $post->ID, '_mwseo_message', $message );
+		update_post_meta( $post->ID, '_mwseo_codes', $codes );
+
+		return [
+			'score' => $result['overall'],
+			'status' => $status,
+			'message' => $message,
+			'errors' => [ 'codes' => $codes ],
+			'data' => $result
+		];
+	}
+
+	// Convert score results to legacy status
+	private function get_status_from_score( $result ) {
+		$overall = $result['overall'];
+
+		if ( $overall >= 70 ) return 'ok';
+		if ( $overall >= 40 ) return 'error'; // Could improve
+		return 'error'; // Needs attention
+	}
+
+	// Convert score results to legacy message
+	private function get_message_from_score( $result ) {
+		$overall = $result['overall'];
+
+		if ( $overall >= 70 ) {
+			$emoji = '🟢';
+			$label = __( 'Great', 'seo-engine' );
+		} elseif ( $overall >= 40 ) {
+			$emoji = '🟠';
+			$label = __( 'Could improve', 'seo-engine' );
+		} else {
+			$emoji = '🔴';
+			$label = __( 'Needs attention', 'seo-engine' );
+		}
+
+		$message = sprintf( '%s %s (%d%%)', $emoji, $label, $overall );
+
+		if ( !empty( $result['ai']['summary'] ) ) {
+			$message .= "\n" . sprintf( __( 'How AI reads this: "%s"', 'seo-engine' ), $result['ai']['summary'] );
+		}
+
+		return $message;
+	}
+
+	// Extract error codes from score tests
+	private function get_codes_from_score( $result ) {
+		$codes = [];
+
+		foreach ( $result['tests'] as $test_name => $score ) {
+			if ( $score === 'NA' ) continue;
+			if ( $score < 70 ) {
+				$codes[] = $test_name;
+			}
+		}
+
+		return $codes;
 	}
 
 	function get_all_posts_with_seo_score() {
@@ -342,13 +436,17 @@ class Meow_MWSEO_Core
 		$show_any_post_type  = false;
 		$show_unscored_posts = true;
 
-		$meta_query = $show_unscored_posts ? [] : [ 'key' => '_seo_score', 'compare' => 'EXISTS' ];
+		$meta_query = $show_unscored_posts ? [] : [ 'key' => '_mwseo_score', 'compare' => 'EXISTS' ];
 		$default_post_type = $this->get_option( 'default_post_type', 'post' );
 		$post_type = $show_any_post_type ? 'any' : $default_post_type;
 
+		// PERFORMANCE FIX: Allow limiting posts for very large sites
+		// Default to 10000 max to prevent memory issues
+		$max_posts = apply_filters( 'seo_engine_max_chart_posts', 10000 );
+
 		$args = array(
 			'post_type' => $post_type,
-			'posts_per_page' => -1,
+			'posts_per_page' => $max_posts,
 			'meta_query' => array(
 				$meta_query,
 			),
@@ -356,11 +454,17 @@ class Meow_MWSEO_Core
 
 		$posts = get_posts( $args );
 
+		// PERFORMANCE FIX: Prime meta cache to avoid N+1 queries
+		if (!empty($posts)) {
+			$post_ids = wp_list_pluck($posts, 'ID');
+			update_meta_cache('post', $post_ids);
+		}
+
 		$posts_with_seo_score = array();
-		
+
 		foreach ( $posts as $post ) {
-			$seo_score = get_post_meta( $post->ID, '_seo_score', true );
-			$seo_status = get_post_meta( $post->ID, '_seo_status', true );
+			$seo_score = get_post_meta( $post->ID, '_mwseo_score', true );
+			$seo_status = get_post_meta( $post->ID, '_mwseo_status', true );
 
 
 			$posts_with_seo_score[] = array(
@@ -377,20 +481,20 @@ class Meow_MWSEO_Core
 
 	private function get_seo_category ( $score ) {
 
-		if ( $score >= 0 && $score <= 20 ) {
-			return 'Poor SEO';
+		if ( $score >= 0 && $score < 25 ) {
+			return 'Terrible';
 		}
-		else if ( $score >= 21 && $score <= 40 ) {
-			return 'Normal SEO';
+		else if ( $score >= 25 && $score < 50 ) {
+			return 'Poor';
 		}
-		else if ( $score >= 41 && $score <= 60 ) {
-			return 'Good SEO';
+		else if ( $score >= 50 && $score < 75 ) {
+			return 'Acceptable';
 		}
-		else if ( $score >= 61 && $score <= 80 ) {
-			return 'Great SEO';
+		else if ( $score >= 75 && $score < 90 ) {
+			return 'Great';
 		}
-		else if ( $score >= 81 && $score <= 100 ) {
-			return 'Excellent SEO';
+		else if ( $score >= 90 && $score <= 100 ) {
+			return 'Excellent';
 		}
 		else {
 			return 'Unknown';
@@ -401,10 +505,10 @@ class Meow_MWSEO_Core
 
 		$post_id = $post->ID;
 
-		$score = get_post_meta( $post_id, '_seo_score', true );
-		$status = get_post_meta( $post_id, '_seo_status', true );
-		$message = get_post_meta( $post_id, '_seo_message', true );
-		$codes = get_post_meta( $post_id, '_seo_codes', true );
+		$score = get_post_meta( $post_id, '_mwseo_score', true );
+		$status = get_post_meta( $post_id, '_mwseo_status', true );
+		$message = get_post_meta( $post_id, '_mwseo_message', true );
+		$codes = get_post_meta( $post_id, '_mwseo_codes', true );
 
 		if( !$status ) { $status = 'pending'; }
 		if( !$message ) { $message = 'Start an analysis to get a score.'; }
@@ -694,93 +798,97 @@ class Meow_MWSEO_Core
 	}
 
 
-	function magic_fix( $post, $errors, $update_post = false){
-		//For the error codes refer to this notion page : https://www.notion.so/meowarts/Error-codes-table-220cc0999fdd4e56943a6957de4be854
-		$magic_fixes = [];
-		$start_time = microtime( true );
-
-		global $mwai;
-		if (is_null( $mwai ) || !isset( $mwai ) ) {
-			$this->log( '⚠️ Missing AI Engine.');
-			return false;
+	/**
+	 * Generate AI solution for a specific issue - Backward compatibility wrapper
+	 *
+	 * @deprecated Use $core->pro->magic_fix->generate_solution() instead
+	 */
+	public function magic_fix_generate_solution( $post, $issue_type ) {
+		if ( $this->pro && $this->pro->magic_fix ) {
+			return $this->pro->magic_fix->generate_solution( $post, $issue_type );
 		}
+		$this->log( '⚠️ Magic Fix is not available. This is a premium feature.' );
+		return false;
+	}
 
-		$magic_fix_module = new Meow_MWSEO_Modules_MagicFix( $post, $this );
-		
-		$fix_to_ignore = $this->get_option( 'select_magic_fix' , [] );
-		$errors = array_diff( $errors, $fix_to_ignore );
+	/**
+	 * Apply a generated solution to a post - Backward compatibility wrapper
+	 *
+	 * @deprecated Use $core->pro->magic_fix->apply_solution() instead
+	 */
+	public function magic_fix_apply_solution( $post, $issue_type, $solution ) {
+		if ( $this->pro && $this->pro->magic_fix ) {
+			return $this->pro->magic_fix->apply_solution( $post, $issue_type, $solution );
+		}
+		$this->log( '⚠️ Magic Fix is not available. This is a premium feature.' );
+		return false;
+	}
 
-		foreach ( $errors as $error_key => $error) {
-			$error_switch = $update_post ? $error_key : $error;
-			$elapsed_time = microtime( true ) - $start_time;
-			$this->log( '🔍 Elapsed time : ' . sprintf('%0.2f', $elapsed_time) . ' seconds. Now processing : ' . $error_switch );
-			switch ( $error_switch ) {
-				case 'title_missing':
-					$magic_fixes['title_missing'] =  $update_post ? $magic_fix_module->magic_fix_title_missing_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_title_missing(  );
-					break;
-				case 'title_not_unique':
-					$magic_fixes['title_not_unique'] =  $update_post ? $magic_fix_module->magic_fix_title_missing_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_title_missing(  );
-					break;
-				case 'title_seo_length':
-					$magic_fixes['title_seo_length'] =  $update_post ? $magic_fix_module->magic_fix_title_seo_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_title_seo(  );
-					break;
-				case 'excerpt_missing':
-					$magic_fixes['excerpt_missing'] =  $update_post ? $magic_fix_module->magic_fix_excerpt_missing_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_excerpt_missing(  );
-					break;
-				case 'excerpt_seo_length':
-					$magic_fixes['excerpt_seo_length'] =  $update_post ? $magic_fix_module->magic_fix_excerpt_seo_length_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_excerpt_seo_length(  );
-					break;
-				case 'slug_length':
-				case 'slug_words':
-					$magic_fixes['slug_words'] = $update_post ? $magic_fix_module->magic_fix_slug_length_post_update( $error[ 'value' ] ) : $magic_fix_module->magic_fix_slug_length(  );
-					break;
-				case 'images_missing_alt_text':
+	/**
+	 * Mark an issue as fixed by Magic Fix - Backward compatibility wrapper
+	 *
+	 * @deprecated Use $core->pro->magic_fix->mark_as_fixed() instead
+	 */
+	public function mark_issue_as_magic_fixed( $post_id, $issue_type ) {
+		if ( $this->pro && $this->pro->magic_fix ) {
+			return $this->pro->magic_fix->mark_as_fixed( $post_id, $issue_type );
+		}
+	}
 
-					if( !$update_post ) {
-						$images = $this->check_images_alt_text( $post );
-						$this->log( '🔍 Images missing alt text : ' . count( $images ) );
-					}
-					
-					$magic_fixes['images_missing_alt_text'] =  $update_post ?
-						$magic_fix_module->magic_fix_images_missing_alt_text_post_update( $error[ 'value' ] )
-					:
-						$magic_fix_module->magic_fix_images_missing_alt_text( $images );
+	/**
+	 * Check if an issue has been marked as fixed - Backward compatibility wrapper
+	 *
+	 * @deprecated Use $core->pro->magic_fix->is_fixed() instead
+	 */
+	public function is_issue_magic_fixed( $post_id, $issue_type ) {
+		if ( $this->pro && $this->pro->magic_fix ) {
+			return $this->pro->magic_fix->is_fixed( $post_id, $issue_type );
+		}
+		return false;
+	}
 
-					break;
-				case 'links_missing_external':
+	/**
+	 * Clear all magic fix markers for a post - Backward compatibility wrapper
+	 *
+	 * @deprecated Use $core->pro->magic_fix->clear_markers() instead
+	 */
+	public function clear_magic_fix_markers( $post_id ) {
+		if ( $this->pro && $this->pro->magic_fix ) {
+			return $this->pro->magic_fix->clear_markers( $post_id );
+		}
+	}
 
-					$res = $magic_fix_module->magic_fix_links_missing( 'external' );
+	/**
+	 * Migrate old meta keys to new mwseo prefixed keys
+	 * This migration runs once per post when the post is accessed/analyzed
+	 */
+	public function migrate_post_meta_keys( $post_id ) {
+		// Mapping of old keys to new keys
+		$meta_keys_map = [
+			'_seo_engine_data' => '_mwseo_analysis',
+			'_seo_engine_ignored_tests' => '_mwseo_ignored_tests',
+			'_seo_engine_overall' => '_mwseo_overall',
+			'_seo_engine_updated' => '_mwseo_updated',
+			'_seo_engine_ai_keywords' => '_mwseo_keywords',
+			'_seo_title' => '_mwseo_title',
+			'_seo_excerpt' => '_mwseo_excerpt',
+			'_seo_robots' => '_mwseo_robots',
+			'_seo_canonical' => '_mwseo_canonical',
+			'_seo_status' => '_mwseo_status',
+			'_seo_message' => '_mwseo_message',
+			'_seo_score' => '_mwseo_score',
+			'_seo_codes' => '_mwseo_codes',
+		];
 
-					if ( !isset( $magic_fixes['links_missing'] ) ){
-						$magic_fixes['links_missing'] = $res;
-					} else {
-						$magic_fixes['links_missing']['value'] .= $res['value'];
-					}
-
-					
-					break;
-				case 'links_missing_internal':
-					$res = $magic_fix_module->magic_fix_links_missing( 'internal' );
-
-					if ( !isset( $magic_fixes['links_missing'] ) ){
-						$magic_fixes['links_missing'] = $res;
-					} else {
-						$magic_fixes['links_missing']['value'] .= $res['value'];
-					}
-
-					break;
-				case 'links_missing':
-					if ( !$update_post ) break;
-
-					$magic_fixes['links_missing'] = $magic_fix_module->magic_fix_links_missing_update_post( $error[ 'value' ] );
-					
-					break;
-				default:
-					break;
+		foreach ( $meta_keys_map as $old_key => $new_key ) {
+			$value = get_post_meta( $post_id, $old_key, true );
+			if ( $value !== '' && $value !== false ) {
+				// Copy to new key
+				update_post_meta( $post_id, $new_key, $value );
+				// Delete old key
+				delete_post_meta( $post_id, $old_key );
 			}
 		}
-
-		return $magic_fixes;
 	}
 
 	/**
@@ -804,8 +912,9 @@ class Meow_MWSEO_Core
 	}
 
 	function sanitized_options(){
+		// This is a READ-ONLY method - it computes derived values but NEVER writes to the database
 		$options = $this->get_all_options();
-		
+
 		$options['post_types'] = $this->make_post_type_list( $this->get_post_types() );
 
 		if ( $options['language'] == 'auto' || empty( $options['language'] ) ) {
@@ -816,7 +925,7 @@ class Meow_MWSEO_Core
 			$options['readability_treshold'] = 50;
 		}
 
-		// AI Engine
+		// AI Engine - check status but DON'T modify stored options
 		global $mwai;
 
 		if( is_null( $mwai ) || !isset( $mwai ) ) {
@@ -835,9 +944,11 @@ class Meow_MWSEO_Core
 			}
 		}
 
-		// AI Features
+		// AI Features - Only disable in the returned array for UI purposes
+		// DO NOT modify the stored user preferences
 		if ( !$options['ai_engine_status'] ) {
-			// Disable all AI related features
+			// Show features as disabled in UI without changing user's saved preferences
+			// These are temporary overrides for the current request only
 			$options['ai_magic_fix'] = false;
 			$options['ai_auto_correct'] = false;
 			$options['ai_magic_wand'] = false;
@@ -846,19 +957,11 @@ class Meow_MWSEO_Core
 			$options['woocommerce_assistant'] = false;
 		}
 
-		// SE Ranking
-
-
-		// Sitemap
-		if ( $options['disable_wp_sitemap'] ) {
-
-		}
-
-		$options = $this->update_options( $options );
-
+		// Return sanitized options WITHOUT persisting to database
 		return $options;
 	}
 
+	// TODO: Review which options are still in use after meta key refactoring - many may be obsolete
 	function list_options() {
 		return array(
 			// Module Toggles
@@ -866,17 +969,19 @@ class Meow_MWSEO_Core
 			'technical_seo' => true,
 
 			'speed_and_vitals' => false,
-			'analytics' => false,
+			'analytics' => true,
 			
 			// Content SEO
 			'default_post_type' => 'post',
 			'posts_limit' => 10,
+			'posts_sort' => array( 'accessor' => 'score', 'by' => 'asc' ),
+			'posts_filter' => 'all',
 			'post_types' => $this->make_post_type_list( $this->get_post_types() ),
 			'select_post_types' => ['post'],
 			'readability_treshold' => 50,
 			'language' => $this->get_language_name( get_locale() ) ?? 'English',
-			'analyze_on_update' => false,
-			'analyze_buffer' => 10,
+			'analyze_on_update' => 'none',
+			'analyze_buffer' => 1,
 			'analyze_buffer_interval' => 0,
 			
 			// Technical SEO
@@ -915,6 +1020,8 @@ class Meow_MWSEO_Core
 			// Analytics Configuration
 			'analytics_method' => 'none', // 'none', 'private', 'google'
 			
+			// Analytics Options
+			'analytics_track_ai_agents' => true,
 			// Private Analytics
 			'general_analytics' => false,
 			'analytics_track_logged_users' => false,
@@ -941,12 +1048,75 @@ class Meow_MWSEO_Core
 			'ai_magic_wand' => false,
 			'ai_web_scraping' => false,
 			'ai_keywords' => false,
+			'ai_semantic_analysis' => true, // Enable AI semantic analysis (requires AI Engine)
+			'full_analysis' => true, // Enable Full Analysis with Intelligence checks
+			'daily_insights' => true,
 			'woocommerce_assistant' => false,
 			'select_magic_fix' => [
 				'readability_score',
 			],
-			
-			// Score Factors
+
+			// Scoring Preferences
+			'pillar_weight_cq' => 50, // Content Quality weight (0-100)
+			'pillar_weight_tech' => 50, // Technical weight (0-100)
+			'quality_safeguards_enabled' => true,
+			'show_ai_summary' => true,
+			'row_density' => 'cozy', // compact | cozy
+
+			// Content Quality - Basic
+			'use_excerpt_as_meta' => true,
+			'aim_easy_reading' => true,
+			'encourage_image_alt' => true,
+			'ai_detect_intent' => true,
+			'short_strong_mode' => true,
+
+			// Content Quality - Advanced
+			'readability_flesch_min' => 50,
+			'readability_flesch_max' => 70,
+			'readability_grade_min' => 7,
+			'readability_grade_max' => 10,
+			'short_strong_sensitivity' => 'normal', // normal | strict | off
+			'show_author_visible' => true,
+			'link_to_author_page' => true,
+			'intent_schema_coherence' => true,
+
+			// Technical - Basic
+			'require_unique_title' => true,
+			'encourage_short_slug' => true,
+			'encourage_internal_links' => true,
+			'check_internal_links' => true,
+			'check_orphaned_content' => true,
+			'auto_schema_enabled' => true,
+
+			// Length Guidelines
+			'title_length_min' => 30,
+			'title_length_max' => 60,
+			'excerpt_length_min' => 80,
+			'excerpt_length_max' => 160,
+			'content_length_min' => 300,
+			'content_length_max' => 1600,
+
+			// Technical - Advanced
+			'slug_length_max' => 60,
+			'slug_words_min' => 2,
+			'slug_words_max' => 6,
+			'smart_internal_links' => true,
+			'check_external_links' => false,
+			'schema_by_post_type' => [
+				'post' => 'Article',
+				'page' => 'WebPage',
+				'product' => 'Product',
+			],
+
+			// Content Comfort Zones
+			'comfort_zone_quick_min' => 150,
+			'comfort_zone_quick_max' => 500,
+			'comfort_zone_guide_min' => 700,
+			'comfort_zone_guide_max' => 1600,
+			'comfort_zone_product_min' => 300,
+			'comfort_zone_product_max' => 900,
+
+			// Legacy Score Factors (kept for compatibility)
 			'score_check_title_exists' => true,
 			'score_check_title_unique' => true,
 			'score_check_title_length' => true,
@@ -1072,7 +1242,10 @@ class Meow_MWSEO_Core
 		}
 
 		$product_id = $params['post_id'];
-		$product = get_post( $product_id );
+
+		// We use the autosave that we force from the editor using AJAX so we get the actual content the user is editing
+		$last_product_autosave = wp_get_post_autosave( $product_id );
+		$product = $last_product_autosave ? $last_product_autosave : get_post( $product_id );
 
 		$product_data = [
 			'id' => $product_id,
@@ -1092,10 +1265,25 @@ class Meow_MWSEO_Core
 		if ( $use_vision ) {
 			$product_image = get_post_meta( $product_id, '_thumbnail_id', true );
 			if ( $product_image ) {
-				$url = wp_get_attachment_url( $product_image );
-				$prompt = "Describe what is seen in this image.";
 
-				$vision_result = $mwai->simpleVisionQuery( $prompt, $url, null, [ 'image_remote_upload' => 'url', 'scope' => 'seo-engine' ] );
+				$prompt = "Describe the main elements in the image, the colors, the style, the context, and any text that is visible. Write it in {LANGUAGE}.";
+
+				$intermediate = image_get_intermediate_size( $product_id, 'medium' );
+				$path = $intermediate 
+					? path_join( dirname( get_attached_file( $product_id ) ), $intermediate['file'] ) 
+					: get_attached_file( $product_id );
+				$url = $intermediate 
+					? wp_get_attachment_image_url( $product_id, 'medium' ) 
+					: wp_get_attachment_url( $product_id );
+
+
+				$binary =  !empty( $path ) && file_exists( $path ) ? file_get_contents( $path ) : null;
+
+				if ( !$binary ) {
+					$vision_result = $mwai->simpleVisionQuery( $prompt, $url, $path, [ 'scope' => 'seo-engine' ] );
+				} else {
+					$vision_result = $mwai->simpleVisionQuery( $prompt, null, $binary, ['scope' => 'seo-engine' ] );
+				}
 			}
 		}
 		
@@ -1127,6 +1315,7 @@ class Meow_MWSEO_Core
 
 	function import_yoast() {
 		// For all the selected post types, get the _yoast_wpseo_title & _yoast_wpseo_metadesc	and import them to _kiss_seo_title & _kiss_seo_excerpt
+		// TODO: Migrate to _mwseo_title & _mwseo_excerpt
 		$post_types = $this->get_option( 'select_post_types', array( 'post ') );
 		$posts = get_posts( array(
 			'post_type' => $post_types,
@@ -1207,6 +1396,7 @@ class Meow_MWSEO_Core
 
 	function import_rank_math() {
 		// For all the selected post types, get the _rank_math_title & _rank_math_description and import them to _kiss_seo_title & _kiss_seo_excerpt
+		// TODO: Migrate to _mwseo_title & _mwseo_excerpt
 		$post_types = $this->get_option( 'select_post_types', array( 'post ') );
 		$posts = get_posts( array(
 			'post_type' => $post_types,
@@ -1448,6 +1638,7 @@ class Meow_MWSEO_Core
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_analytics_data( $args = array() ) {
 		if ( !isset( $this->analytics_module ) ) {
 			return array();
@@ -1456,6 +1647,7 @@ class Meow_MWSEO_Core
 		return $this->analytics_module->get_analytics_data( $args );
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_analytics_summary( $start_date = null, $end_date = null ) {
 		if ( !isset( $this->analytics_module ) ) {
 			return array();
@@ -1464,12 +1656,42 @@ class Meow_MWSEO_Core
 		return $this->analytics_module->get_analytics_summary( $start_date, $end_date );
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_top_posts( $args = array() ) {
 		if ( !isset( $this->analytics_module ) ) {
 			return array();
 		}
 
 		return $this->analytics_module->get_top_posts( $args );
+	}
+
+	function get_ai_agents_summary( $start_date = null, $end_date = null ) {
+		if ( !isset( $this->analytics_module ) ) {
+			return array();
+		}
+
+		return $this->analytics_module->get_ai_agents_summary( $start_date, $end_date );
+	}
+
+	function get_ai_agent_details( $bot_name, $start_date = null, $end_date = null ) {
+		if ( !isset( $this->analytics_module ) ) {
+			return array();
+		}
+
+		return $this->analytics_module->get_ai_agent_details( $bot_name, $start_date, $end_date );
+	}
+
+	function get_ai_agents_by_post( $post_id, $days = 30 ) {
+		if ( !isset( $this->analytics_module ) ) {
+			return array(
+				'openai' => 0,
+				'anthropic' => 0,
+				'google' => 0,
+				'others' => 0
+			);
+		}
+
+		return $this->analytics_module->get_ai_agents_by_post( $post_id, $days );
 	}
 
 	#endregion
@@ -1535,6 +1757,7 @@ class Meow_MWSEO_Core
 		return $this->googleanalytics_module->get_redirect_url();
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_google_analytics_data( $args = array() ) {
 		if ( !isset( $this->googleanalytics_module ) ) {
 			return array();
@@ -1543,6 +1766,7 @@ class Meow_MWSEO_Core
 		return $this->googleanalytics_module->get_analytics_data( $args );
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_google_analytics_summary( $start_date = null, $end_date = null ) {
 		if ( !isset( $this->googleanalytics_module ) ) {
 			return array();
@@ -1551,6 +1775,7 @@ class Meow_MWSEO_Core
 		return $this->googleanalytics_module->get_analytics_summary( $start_date, $end_date );
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_google_analytics_top_posts( $args = array() ) {
 		if ( !isset( $this->googleanalytics_module ) ) {
 			return array();
@@ -1559,12 +1784,42 @@ class Meow_MWSEO_Core
 		return $this->googleanalytics_module->get_top_posts( $args );
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function get_google_analytics_realtime_data() {
 		if ( !isset( $this->googleanalytics_module ) ) {
 			return array();
 		}
 
 		return $this->googleanalytics_module->get_realtime_data();
+	}
+
+	// Plausible Analytics
+
+	// TODO [2025]: Refactor to unified analytics provider interface
+	function get_plausible_analytics_data( $args = array() ) {
+		if ( !isset( $this->plausibleanalytics_module ) ) {
+			return array();
+		}
+
+		return $this->plausibleanalytics_module->get_data( $args );
+	}
+
+	// TODO [2025]: Refactor to unified analytics provider interface
+	function get_plausible_analytics_summary( $start_date = null, $end_date = null ) {
+		if ( !isset( $this->plausibleanalytics_module ) ) {
+			return array();
+		}
+
+		return $this->plausibleanalytics_module->get_summary( $start_date, $end_date );
+	}
+
+	// TODO [2025]: Refactor to unified analytics provider interface
+	function get_plausible_analytics_top_posts( $start_date = null, $end_date = null, $limit = 10 ) {
+		if ( !isset( $this->plausibleanalytics_module ) ) {
+			return array();
+		}
+
+		return $this->plausibleanalytics_module->get_top_posts( $start_date, $end_date, $limit );
 	}
 
 	#endregion

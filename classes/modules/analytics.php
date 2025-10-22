@@ -1,28 +1,124 @@
 <?php
 
+// TODO [2025]: Refactor to unified analytics provider interface
 class Meow_MWSEO_Modules_Analytics
 {
 	private $core = null;
 	private $table_name = null;
+	private $ai_agents_table = null;
 	private $use_privacy = false;
+	private $track_agents = false;
+
+	private $ai_agents = [
+		// OpenAI
+		"GPTBot",
+		"ChatGPT-User",
+		"ChatGPT-User v2",
+		"ChatGPT-Browser",
+		"OAI-SearchBot",
+
+		// Anthropic
+		"ClaudeBot",
+		"Claude-Web",
+		"Anthropic-Claude",
+		"anthropic-ai",
+
+		// Google
+		"Google-Extended",
+		"Bard-AI",
+		"Gemini-AI",
+		"Gemini-Deep-Research",
+		"Google-NotebookLM",
+		"Google-CloudVertexBot",
+
+		// Microsoft
+		"bingbot",
+
+		// Apple
+		"Applebot-Extended",
+
+		// Amazon
+		"Amazonbot",
+
+		// Meta
+		"FacebookBot",
+		"Meta-ExternalAgent",
+		"meta-webindexer",
+
+		// Perplexity
+		"PerplexityBot",
+		"Perplexity-User",
+		"Perplexity-Stealth (suspect)",
+
+		// Cohere
+		"Cohere-Ai",
+		"Cohere-Command",
+
+		// Mistral
+		"MistralAI-User",
+
+		// Andi
+		"Andibot",
+
+		// Character.AI
+		"Character-AI",
+
+		// Allen Institute for AI
+		"AI2Bot",
+
+		// Common Crawl
+		"CCBot",
+
+		// Hugging Face
+		"HuggingFace-Bot",
+
+		// RunPod
+		"RunPod-Bot",
+
+		// Replicate
+		"Replicate-Bot",
+
+		// xAI
+		"xAI-Bot",
+
+		// Slack
+		"Slackbot"
+	];
 
 	public function __construct( $core )
 	{
 		$this->core = $core;
 		global $wpdb;
 		$this->table_name = $wpdb->prefix . MWSEO_PREFIX .'_analytics';
+		$this->ai_agents_table = $wpdb->prefix . MWSEO_PREFIX .'_ai_agents';
 		$this->init();
 	}
 
 	public function init()
 	{
 		$this->use_privacy = $this->core->get_option( 'analytics_privacy', false );
-		$this->create_analytics_table();
+		$this->track_agents = $this->core->get_option( 'analytics_track_ai_agents', false );
+
+		// Only create tables if they don't exist (check is done inside the methods)
+		$this->maybe_create_analytics_table();
+		$this->maybe_create_ai_agents_table();
+
+		if ( $this->track_agents ) {
+			add_action( 'template_redirect', [ $this, 'track_user_agents' ], 99, 0 );
+		}
+
 	}
 
-	private function create_analytics_table()
+	private function maybe_create_analytics_table()
 	{
 		global $wpdb;
+
+		// Check if table exists before running expensive dbDelta
+		$table_exists = $wpdb->get_var( "SHOW TABLES LIKE '$this->table_name'" ) === $this->table_name;
+
+		if ( $table_exists ) {
+			return;
+		}
 
 		$charset_collate = $wpdb->get_charset_collate();
 
@@ -46,6 +142,106 @@ class Meow_MWSEO_Modules_Analytics
 
 		require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
 		dbDelta( $sql );
+	}
+
+	private function maybe_create_ai_agents_table()
+	{
+		global $wpdb;
+
+		// Check if table exists before running expensive dbDelta
+		$table_exists = $wpdb->get_var( "SHOW TABLES LIKE '$this->ai_agents_table'" ) === $this->ai_agents_table;
+
+		if ( $table_exists ) {
+			return;
+		}
+
+		$charset_collate = $wpdb->get_charset_collate();
+
+		$sql = "CREATE TABLE $this->ai_agents_table (
+			id bigint(20) NOT NULL AUTO_INCREMENT,
+			post_id bigint(20) NOT NULL,
+			visit_date datetime DEFAULT CURRENT_TIMESTAMP,
+			user_agent text NOT NULL,
+			bot_name varchar(100) NOT NULL,
+			page_url text,
+			PRIMARY KEY (id),
+			KEY post_id (post_id),
+			KEY visit_date (visit_date),
+			KEY bot_name (bot_name)
+		) $charset_collate;";
+
+		require_once( ABSPATH . 'wp-admin/includes/upgrade.php' );
+		dbDelta( $sql );
+	}
+
+	public function track_user_agents()
+	{
+		// Check if user agent is set
+		if ( !isset( $_SERVER['HTTP_USER_AGENT'] ) ) {
+			return false;
+		}
+
+		$user_agent = $_SERVER['HTTP_USER_AGENT'];
+		$bot_detected = null;
+
+		// Check if the user agent matches any AI agent
+		foreach ( $this->ai_agents as $agent ) {
+			if ( strpos( $user_agent, $agent ) !== false ) {
+				$bot_detected = $agent;
+				break;
+			}
+		}
+
+		// If no AI agent detected, return
+		if ( !$bot_detected ) {
+			return false;
+		}
+
+		// Get the current post ID using get_queried_object_id() which works during template_redirect
+		$post_id = get_queried_object_id();
+		if ( !$post_id ) {
+			return false;
+		}
+
+		global $wpdb;
+
+		// Get the current page URL
+		$page_url = ( isset( $_SERVER['HTTPS'] ) && $_SERVER['HTTPS'] === 'on' ? "https" : "http" ) . "://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
+
+		// Check for duplicate visit (same bot, same post, within last 24 hours)
+		$recent_visit = $wpdb->get_var( $wpdb->prepare(
+			"SELECT id FROM $this->ai_agents_table 
+			WHERE post_id = %d 
+			AND bot_name = %s 
+			AND visit_date > DATE_SUB(NOW(), INTERVAL 24 HOUR)
+			LIMIT 1",
+			$post_id,
+			$bot_detected
+		) );
+
+		if ( $recent_visit ) {
+			return false; // Don't track duplicate visits
+		}
+
+		$data = array(
+			'post_id' => $post_id,
+			'user_agent' => $user_agent,
+			'bot_name' => $bot_detected,
+			'page_url' => $page_url,
+			'visit_date' => current_time( 'mysql' )
+		);
+
+		$result = $wpdb->insert(
+			$this->ai_agents_table,
+			$data,
+			array( '%d', '%s', '%s', '%s', '%s' )
+		);
+
+		if ( $result ) {
+			$this->core->log( "🤖 AI Agent tracked: $bot_detected for post ID: $post_id" );
+		}
+
+		return $result !== false;
 	}
 
 	public function track_visit( $post_id )
@@ -84,7 +280,8 @@ class Meow_MWSEO_Modules_Analytics
 		$referer = $_SERVER['HTTP_REFERER'] ?? '';
 		$is_logged_in = is_user_logged_in() ? 1 : 0;
 		$user_id = $this->get_current_user_id();
-		$session_id = $this->get_session_id();
+		// Generate session-like ID without starting PHP sessions (which break caching)
+		$session_id = $this->generate_visitor_id( $user_ip, $user_agent );
 
 		// Check for duplicate visit (same IP, same post, within last hour)
 		$recent_visit = $wpdb->get_var( $wpdb->prepare(
@@ -172,12 +369,15 @@ class Meow_MWSEO_Modules_Analytics
 		return $ip;
 	}
 
-	private function get_session_id()
+	/**
+	 * Generate a unique visitor ID based on IP and user agent
+	 * This replaces session_start() which breaks caching layers
+	 */
+	private function generate_visitor_id( $ip, $user_agent )
 	{
-		if ( session_status() == PHP_SESSION_NONE ) {
-			session_start();
-		}
-		return session_id();
+		// Create a deterministic but unique identifier
+		$hash = hash( 'sha256', $ip . '|' . $user_agent, true );
+		return substr( rtrim( strtr( base64_encode( $hash ), '+/', '-_'), '=' ), 0, 32 );
 	}
 
 	private function is_bot()
@@ -198,6 +398,7 @@ class Meow_MWSEO_Modules_Analytics
 		return false;
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_analytics_data( $args = array() )
 	{
 		global $wpdb;
@@ -268,6 +469,7 @@ class Meow_MWSEO_Modules_Analytics
 		return $result;
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_top_posts( $args = array() )
 	{
 		global $wpdb;
@@ -317,6 +519,7 @@ class Meow_MWSEO_Modules_Analytics
 		return $res;
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_analytics_summary( $start_date = null, $end_date = null )
 	{
 		global $wpdb;
@@ -352,5 +555,147 @@ class Meow_MWSEO_Modules_Analytics
 		}
 
 		return $wpdb->get_row( $query, ARRAY_A );
+	}
+
+	public function get_ai_agents_summary( $start_date = null, $end_date = null )
+	{
+		global $wpdb;
+
+		$where_conditions = array( '1=1' );
+		$where_values = array();
+
+		if ( $start_date ) {
+			$where_conditions[] = 'visit_date >= %s';
+			$where_values[] = $start_date;
+		}
+
+		if ( $end_date ) {
+			$where_conditions[] = 'visit_date <= %s';
+			$where_values[] = $end_date . ' 23:59:59';
+		}
+
+		$where_clause = implode( ' AND ', $where_conditions );
+
+		$sql = "SELECT 
+			bot_name,
+			COUNT(*) as visit_count,
+			COUNT(DISTINCT post_id) as unique_posts,
+			MAX(visit_date) as last_visit
+			FROM $this->ai_agents_table 
+			WHERE $where_clause 
+			GROUP BY bot_name 
+			ORDER BY visit_count DESC";
+
+		if ( !empty( $where_values ) ) {
+			$query = $wpdb->prepare( $sql, ...$where_values );
+		} else {
+			$query = $sql;
+		}
+
+		return $wpdb->get_results( $query, ARRAY_A );
+	}
+
+	public function get_ai_agent_details( $bot_name, $start_date = null, $end_date = null )
+	{
+		global $wpdb;
+
+		$where_conditions = array( 'bot_name = %s' );
+		$where_values = array( $bot_name );
+
+		if ( $start_date ) {
+			$where_conditions[] = 'visit_date >= %s';
+			$where_values[] = $start_date;
+		}
+
+		if ( $end_date ) {
+			$where_conditions[] = 'visit_date <= %s';
+			$where_values[] = $end_date . ' 23:59:59';
+		}
+
+		$where_clause = implode( ' AND ', $where_conditions );
+
+		$sql = "SELECT
+			a.id,
+			a.post_id,
+			a.visit_date,
+			a.page_url,
+			a.user_agent,
+			p.post_title,
+			p.post_type
+			FROM $this->ai_agents_table a
+			LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID
+			WHERE $where_clause
+			ORDER BY visit_date DESC
+			LIMIT 100";
+
+		$query = $wpdb->prepare( $sql, ...$where_values );
+		return $wpdb->get_results( $query, ARRAY_A );
+	}
+
+	public function get_ai_agents_by_post( $post_id, $days = 30 )
+	{
+		global $wpdb;
+
+		$start_date = date( 'Y-m-d', strtotime( "-{$days} days" ) );
+
+		$sql = "SELECT
+			bot_name,
+			COUNT(*) as visit_count
+			FROM $this->ai_agents_table
+			WHERE post_id = %d
+			AND visit_date >= %s
+			GROUP BY bot_name
+			ORDER BY visit_count DESC";
+
+		$query = $wpdb->prepare( $sql, $post_id, $start_date );
+		$results = $wpdb->get_results( $query, ARRAY_A );
+
+		// Group by bot type
+		$grouped = array(
+			'openai' => 0,
+			'anthropic' => 0,
+			'google' => 0,
+			'perplexity' => 0,
+			'microsoft' => 0,
+			'meta' => 0,
+			'xai' => 0,
+			'others' => 0
+		);
+
+		foreach ( $results as $row ) {
+			$bot_name = strtolower( $row['bot_name'] );
+			$count = intval( $row['visit_count'] );
+
+			if ( strpos( $bot_name, 'gpt' ) !== false ||
+				 strpos( $bot_name, 'openai' ) !== false ||
+				 strpos( $bot_name, 'oai-' ) !== false ) {
+				$grouped['openai'] += $count;
+			} elseif ( strpos( $bot_name, 'claude' ) !== false ||
+					   strpos( $bot_name, 'anthropic' ) !== false ) {
+				$grouped['anthropic'] += $count;
+			} elseif ( strpos( $bot_name, 'google' ) !== false ||
+					   strpos( $bot_name, 'gemini' ) !== false ||
+					   strpos( $bot_name, 'bard' ) !== false ) {
+				$grouped['google'] += $count;
+			} elseif ( strpos( $bot_name, 'perplexity' ) !== false ) {
+				$grouped['perplexity'] += $count;
+			} elseif ( strpos( $bot_name, 'bing' ) !== false ||
+					   strpos( $bot_name, 'microsoft' ) !== false ) {
+				$grouped['microsoft'] += $count;
+			} elseif ( strpos( $bot_name, 'facebook' ) !== false ||
+					   strpos( $bot_name, 'meta' ) !== false ) {
+				$grouped['meta'] += $count;
+			} elseif ( strpos( $bot_name, 'xai' ) !== false ||
+					   strpos( $bot_name, 'grok' ) !== false ) {
+				$grouped['xai'] += $count;
+			} else {
+				$grouped['others'] += $count;
+			}
+		}
+
+		return array(
+			'grouped' => $grouped,
+			'bots' => $results
+		);
 	}
 }

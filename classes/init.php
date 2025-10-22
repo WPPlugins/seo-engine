@@ -42,7 +42,7 @@ spl_autoload_register(function ( $class ) {
   }
 });
 
-//require_once( MWSEO_PATH . '/classes/api.php');
+require_once( MWSEO_PATH . '/classes/api.php');
 require_once( MWSEO_PATH . '/common/helpers.php');
 
 

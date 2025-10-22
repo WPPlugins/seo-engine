@@ -566,6 +566,7 @@ class Meow_MWSEO_MCP {
           return [ 'success' => true, 'data' => array_values( $filtered ) ];
           
         case 'mwseo_get_posts_missing_seo':
+          // TODO: meta_key_seo_title and meta_key_seo_excerpt should migrate to _mwseo_title and _mwseo_excerpt
           $query_args = [
             'post_type' => !empty($args['post_type']) ? $args['post_type'] : ['post', 'page'],
             'posts_per_page' => $args['limit'] ?? 50,

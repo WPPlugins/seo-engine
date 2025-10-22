@@ -1,5 +1,6 @@
 <?php
 
+// TODO [2025]: Refactor to unified analytics provider interface
 class Meow_MWSEO_Modules_GoogleAnalytics
 {
 	private $core = null;
@@ -318,6 +319,7 @@ class Meow_MWSEO_Modules_GoogleAnalytics
 	#region Analytics
 
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_analytics_data( $args = array() )
 	{
 
@@ -367,6 +369,7 @@ class Meow_MWSEO_Modules_GoogleAnalytics
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_analytics_summary( $start_date = null, $end_date = null )
 	{
 		if ( !$this->is_authenticated() ) {
@@ -415,6 +418,7 @@ class Meow_MWSEO_Modules_GoogleAnalytics
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_top_posts( $args = array() )
 	{
 		if ( !$this->is_authenticated() ) {

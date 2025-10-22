@@ -9,12 +9,53 @@ class Meow_MWSEO_Rest
 	public function __construct( $core, $admin ) {
 		if ( !current_user_can( 'administrator' ) ) {
 			return;
-		} 
+		}
 		$this->core = $core;
 		if ( class_exists( 'MeowPro_MWSEO_Ranks_Core' ) ) {
 			$this->rank = new MeowPro_MWSEO_Ranks_Core( $this->core );
 		}
 		add_action( 'rest_api_init', array( $this, 'rest_api_init' ) );
+	}
+
+	/**
+	 * STANDARDIZED API RESPONSE HELPERS
+	 * Ensures consistent response structure and appropriate HTTP codes
+	 */
+
+	/**
+	 * Return successful response
+	 * @param mixed $data Response data
+	 * @param string $message Optional success message
+	 * @param int $status HTTP status code (default 200)
+	 */
+	private function success_response( $data = null, $message = '', $status = 200 ) {
+		$response = [ 'success' => true ];
+		if ( $data !== null ) {
+			$response['data'] = $data;
+		}
+		if ( !empty( $message ) ) {
+			$response['message'] = $message;
+		}
+		return new WP_REST_Response( $response, $status );
+	}
+
+	/**
+	 * Return error response
+	 * @param string $message Error message
+	 * @param string $code Error code
+	 * @param int $status HTTP status code (default 400)
+	 * @param mixed $data Additional error data
+	 */
+	private function error_response( $message, $code = 'error', $status = 400, $data = null ) {
+		$response = [
+			'success' => false,
+			'message' => $message,
+			'code' => $code
+		];
+		if ( $data !== null ) {
+			$response['data'] = $data;
+		}
+		return new WP_REST_Response( $response, $status );
 	}
 
 	function rest_api_init() {
@@ -29,6 +70,14 @@ class Meow_MWSEO_Rest
 				'methods' => 'GET',
 				'permission_callback' => array( $this->core, 'can_access_features' ),
 				'callback' => array( $this, 'rest_clear_logs' )
+			) );
+			#endregion
+
+			#region REST MAINTENANCE
+			register_rest_route( $this->namespace, '/reset_data', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_features' ),
+				'callback' => array( $this, 'rest_reset_data' )
 			) );
 			#endregion
 			
@@ -83,6 +132,16 @@ class Meow_MWSEO_Rest
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_update_post' )
+			) );
+			register_rest_route( $this->namespace, '/ignore_seo_issue', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_ignore_seo_issue' )
+			) );
+			register_rest_route( $this->namespace, '/reset_ignored_issues', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_reset_ignored_issues' )
 			) );
 			register_rest_route( $this->namespace, '/one_or_last_post', array(
 				'methods' => 'POST',
@@ -141,6 +200,12 @@ class Meow_MWSEO_Rest
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_import_data' )
+			) );
+
+			register_rest_route( $this->namespace, '/clear_ai_cache', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_clear_ai_cache' )
 			) );
 
 			#endregion
@@ -206,22 +271,51 @@ class Meow_MWSEO_Rest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_ai_web_scraping' )
 			) );
-			register_rest_route( $this->namespace, '/ai_magic_fix', array(
+			register_rest_route( $this->namespace, '/magic_fix_generate', array(
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_ai_magic_fix' )
+				'callback' => array( $this, 'rest_magic_fix_generate' )
 			) );
-			register_rest_route( $this->namespace, '/ai_magic_fix_update_post', array(
+			register_rest_route( $this->namespace, '/magic_fix_apply', array(
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_ai_magic_fix_update_post' )
+				'callback' => array( $this, 'rest_magic_fix_apply' )
 			) );
-			register_rest_route( $this->namespace, '/ai_magic_fix_new_suggestion', array(
+
+			// Internal Links Magic Fix - Multi-step endpoints
+			register_rest_route( $this->namespace, '/magic_fix_internal_links_step1', array(
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
-				'callback' => array( $this, 'rest_ai_magic_fix_new_suggestion' )
+				'callback' => array( $this, 'rest_magic_fix_internal_links_step1' )
 			) );
-			
+			register_rest_route( $this->namespace, '/magic_fix_internal_links_step2', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_magic_fix_internal_links_step2' )
+			) );
+			register_rest_route( $this->namespace, '/magic_fix_internal_links_step3', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_magic_fix_internal_links_step3' )
+			) );
+			register_rest_route( $this->namespace, '/magic_fix_internal_links_step4', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_magic_fix_internal_links_step4' )
+			) );
+
+			register_rest_route( $this->namespace, '/generate_daily_insight', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_generate_daily_insight' )
+			) );
+
+			register_rest_route( $this->namespace, '/get_daily_insight', array(
+				'methods' => 'GET',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_daily_insight' )
+			) );
+
 			#region REST Languages
 			register_rest_route( $this->namespace, '/get_languages', array(
 				'methods' => 'GET',
@@ -246,6 +340,22 @@ class Meow_MWSEO_Rest
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_get_top_posts' )
+			) );
+			register_rest_route( $this->namespace, '/analytics/ai_agents_summary', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_ai_agents_summary' )
+			) );
+			register_rest_route( $this->namespace, '/analytics/ai_agent_details', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_ai_agent_details' )
+			) );
+
+			register_rest_route( $this->namespace, '/analytics/ai_agents_by_post', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_ai_agents_by_post' )
 			) );
 
 			#endregion
@@ -287,6 +397,25 @@ class Meow_MWSEO_Rest
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_get_google_analytics_realtime' )
+			) );
+
+			#endregion
+
+			#region REST Plausible Analytics
+			register_rest_route( $this->namespace, '/plausible-analytics/data', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_plausible_analytics_data' )
+			) );
+			register_rest_route( $this->namespace, '/plausible-analytics/summary', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_plausible_analytics_summary' )
+			) );
+			register_rest_route( $this->namespace, '/plausible-analytics/top_posts', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_plausible_analytics_top_posts' )
 			) );
 
 			#endregion
@@ -391,18 +520,19 @@ class Meow_MWSEO_Rest
 
 	function rest_posts($request) {
 		$post_type = $this->core->get_option('default_post_type', 'post');
-	
+
 		$params = $request->get_json_params();
-	
+
 		$sort = $params['sort'];
 		$page = $params['page'];
 		$limit = $params['limit'];
 		$offset = ($page - 1) * $limit;
-		
+
 		$search = isset($params['search']) ? $params['search'] : null;
 		$filter = isset($params['filterBy']) ? $params['filterBy'] : null;
-		$filter = $filter == 'all' ? null : $filter;
-		
+		$show_all = $filter == 'all';
+		$filter = $show_all ? null : $filter;
+
 		// Get language filter
 		$language = isset($params['language']) ? $params['language'] : null;
 		if (empty($language) || $language === 'all') {
@@ -412,39 +542,23 @@ class Meow_MWSEO_Rest
 		// Get the status filter
 		$status = $this->core->get_option('default_post_status', 'any');
 
-
 		$total_counts = [
 			'pending' => 0,
 			'issue' => 0,
-			'major_issue' => 0,
 			'skip' => 0,
 			'ok' => 0,
 			'all' => 0,
 		];
-	
+
 		$args = [
 			'post_type' => $post_type,
-			'posts_per_page' => -1, // Get all posts
-			'orderby' => 'meta_value_num', //$sort['accessor'],
-			'order' => $sort['by'] == 'desc' ? 'DESC' : 'ASC',
+			'posts_per_page' => -1,
 			'nopaging' => true,
 			'post_status' => $status,
-			'meta_query' => [
-				'relation' => 'OR',
-				[
-					'key' => '_seo_score',
-					'compare' => 'EXISTS', // This will find posts that have the meta key
-				],
-				[
-					'key' => '_seo_score',
-					'compare' => 'NOT EXISTS', // This will find posts that do not have the meta key
-				],
-			],
 		];
-		
+
 		// Add language filter if Polylang is active and a specific language is selected
 		if (function_exists('pll_get_post_language') && $language !== 'all') {
-			// Set the language taxonomy query for Polylang
 			$args['tax_query'] = [
 				[
 					'taxonomy' => 'language',
@@ -453,37 +567,67 @@ class Meow_MWSEO_Rest
 				],
 			];
 		}
-	
+
 		if ($search) {
-			$args['s'] = $search; // Search in post title and content
+			$args['s'] = $search;
 		}
-	
+
 		$query = new WP_Query($args);
-		$total_counts['all'] = $query->found_posts; // Get the total count
-		$posts = $query->posts; // Get all posts
-	
+		$posts = $query->posts;
+
+		// PERFORMANCE FIX: Prime meta cache to avoid N+1 queries
+		// Extract post IDs for cache priming
+		$post_ids = wp_list_pluck($posts, 'ID');
+		if (!empty($post_ids)) {
+			// Prime post meta cache (all meta for these posts loaded in 1-2 queries)
+			update_meta_cache('post', $post_ids);
+			// Prime thumbnail cache
+			update_postmeta_cache($post_ids);
+		}
+
 		$data = [];
 		foreach ($posts as $post) {
+			// Migrate old meta keys to new ones (runs once per post)
+			$this->core->migrate_post_meta_keys($post->ID);
 
-			$post_meta = $this->core->get_seo_engine_post_meta($post);
+			// Check if post is marked as skip
+			$skip_status = get_post_meta($post->ID, '_mwseo_status', true);
+			$is_skip = $skip_status === 'skip';
 
-			$status = $post_meta['status'];
+			// Get score data
+			$score_data = get_post_meta($post->ID, '_mwseo_analysis', true);
+			$has_score = !empty($score_data);
 
-			if ( $status == 'error' ) {
-				$score = $post_meta['score'];
-				$status = $score < 50 ? 'issue' : 'ok';
-			}
-
-			if ( empty( $status ) ) {
+			// Determine status
+			if ($is_skip) {
+				$status = 'skip';
+			} else if ($has_score && isset($score_data['overall'])) {
+				$score = $score_data['overall'];
+				$status = $score <= 50 ? 'issue' : 'ok';
+			} else {
 				$status = 'pending';
 			}
 
+			// Update counts
 			$total_counts[$status]++;
-	
-			if ($filter && $status != $filter) {
+			if ($status !== 'skip') {
+				$total_counts['all']++;
+			}
+
+			// Apply filter (All excludes skip)
+			if ($show_all && $status === 'skip') {
 				continue;
 			}
-	
+			if ($filter && $status !== $filter) {
+				continue;
+			}
+
+			$ignored_tests = get_post_meta($post->ID, '_mwseo_ignored_tests', true);
+			$magic_fixes_applied = get_post_meta($post->ID, '_mwseo_issues_fixed', true);
+			// Get AI agents data for this post
+			$ai_agents_data = $this->core->get_ai_agents_by_post($post->ID, 30);
+
+			// TODO: meta_key_seo_title and meta_key_seo_excerpt should migrate to _mwseo_title and _mwseo_excerpt
 			$data[] = [
 				'id' => $post->ID,
 				'title' => $post->post_title,
@@ -492,20 +636,66 @@ class Meow_MWSEO_Rest
 				'permalink' => get_permalink($post->ID),
 				'status' => $this->core->get_seo_engine_post_meta($post),
 				'publish_date' => $post->post_date,
-				'featured_image' => get_the_post_thumbnail_url($post->ID, 'full'),
+				'featured_image' => get_the_post_thumbnail_url($post->ID, 'medium'),
 				'seo_title' => get_post_meta($post->ID, $this->core->meta_key_seo_title, true),
 				'seo_excerpt' => get_post_meta($post->ID, $this->core->meta_key_seo_excerpt, true),
 				'rendered_title' => $this->core->build_title($post),
 				'rendered_excerpt' => $this->core->build_excerpt($post),
 				'post_type' => $post->post_type,
 				'language' => function_exists('pll_get_post_language') ? pll_get_post_language($post->ID, 'slug') : null,
+				'score' => $has_score ? $score_data : null,
+				'ignored_tests' => is_array($ignored_tests) ? $ignored_tests : [],
+				'fixed' => is_array($magic_fixes_applied) ? $magic_fixes_applied : [],
+				'ai_agents' => $ai_agents_data,
 			];
 		}
-	
+
 		wp_reset_postdata();
 
-		$paginated_data = array_slice($data, $offset, $limit); // Apply offset and limit
-	
+		// Sort data based on sort parameters
+		if (isset($sort['accessor']) && isset($sort['by'])) {
+			$accessor = $sort['accessor'];
+			$order = $sort['by'];
+
+			usort($data, function($a, $b) use ($accessor, $order) {
+				$value_a = null;
+				$value_b = null;
+
+				// Get values based on accessor
+				if ($accessor === 'score') {
+					$has_score_a = isset($a['score']['overall']);
+					$has_score_b = isset($b['score']['overall']);
+
+					// Posts without scores always go to the end
+					if (!$has_score_a && !$has_score_b) return 0;
+					if (!$has_score_a) return 1;
+					if (!$has_score_b) return -1;
+
+					$value_a = $a['score']['overall'];
+					$value_b = $b['score']['overall'];
+				} else if ($accessor === 'id') {
+					$value_a = $a['id'];
+					$value_b = $b['id'];
+				} else if ($accessor === 'title') {
+					$value_a = strtolower($a['title']);
+					$value_b = strtolower($b['title']);
+				}
+
+				// Compare values
+				if ($value_a === $value_b) {
+					return 0;
+				}
+
+				if ($order === 'asc') {
+					return ($value_a < $value_b) ? -1 : 1;
+				} else {
+					return ($value_a > $value_b) ? -1 : 1;
+				}
+			});
+		}
+
+		$paginated_data = array_slice($data, $offset, $limit);
+
 		return new WP_REST_Response([
 			'success' => true,
 			'posts' => $paginated_data,
@@ -603,8 +793,10 @@ class Meow_MWSEO_Rest
 	function rest_start_analysis( $request ) {
 		$params = $request->get_json_params();
 		$post_ids = $params['ids'] ?? [$params['id']];
+		$analysis_type = $params['type'] ?? 'full'; // 'quick' or 'full'
 
 		$results = [];
+		$updated_posts = [];
 		$success = true;
 		$message = 'OK';
 
@@ -616,8 +808,37 @@ class Meow_MWSEO_Rest
 				break;
 			}
 
-			$score = $this->core->calculate_seo_score( $post );
+			$score = $this->core->calculate_seo_score( $post, $analysis_type );
 			$results[$post_id] = $score;
+
+			// Build the complete post object (same structure as rest_posts)
+			$score_data = get_post_meta($post_id, '_mwseo_analysis', true);
+			$has_score = !empty($score_data);
+			$skip_status = get_post_meta($post_id, '_mwseo_status', true);
+			$ignored_tests = get_post_meta($post_id, '_mwseo_ignored_tests', true);
+			$magic_fixes_applied = get_post_meta($post_id, '_mwseo_issues_fixed', true);
+			$ai_agents_data = $this->core->get_ai_agents_by_post($post_id, 30);
+
+			$updated_posts[$post_id] = [
+				'id' => $post_id,
+				'title' => $post->post_title,
+				'excerpt' => $post->post_excerpt,
+				'slug' => $post->post_name,
+				'permalink' => get_permalink($post_id),
+				'status' => $this->core->get_seo_engine_post_meta($post),
+				'publish_date' => $post->post_date,
+				'featured_image' => get_the_post_thumbnail_url($post_id, 'medium'),
+				'seo_title' => get_post_meta($post_id, $this->core->meta_key_seo_title, true),
+				'seo_excerpt' => get_post_meta($post_id, $this->core->meta_key_seo_excerpt, true),
+				'rendered_title' => $this->core->build_title($post),
+				'rendered_excerpt' => $this->core->build_excerpt($post),
+				'post_type' => $post->post_type,
+				'language' => function_exists('pll_get_post_language') ? pll_get_post_language($post_id, 'slug') : null,
+				'score' => $has_score ? $score_data : null,
+				'ignored_tests' => is_array($ignored_tests) ? $ignored_tests : [],
+				'fixed' => is_array($magic_fixes_applied) ? $magic_fixes_applied : [],
+				'ai_agents' => $ai_agents_data,
+			];
 		}
 
 		return new WP_REST_Response( [
@@ -625,6 +846,7 @@ class Meow_MWSEO_Rest
 			'message' => $message,
 			'data' => [
 				'results' => $results,
+				'updated_posts' => $updated_posts,
 			]
 		], $success ? 200 : 404 );
 	}
@@ -657,10 +879,11 @@ class Meow_MWSEO_Rest
 
 		// Update the AI keywords.
 		$ai_keywords = $params['ai_keywords'] == '' ? null : explode(' ', $params['ai_keywords'] );
-		$this->update_or_delete_post_meta( $post_id, '_seo_engine_ai_keywords', $ai_keywords );
+		$this->update_or_delete_post_meta( $post_id, '_mwseo_keywords', $ai_keywords );
 
 
 		// Update the post metadata.
+		// TODO: meta_key_seo_title and meta_key_seo_excerpt should migrate to _mwseo_title and _mwseo_excerpt
 		$seo_title = $params['seo_title'] ?? null;
 		$seo_excerpt = $params['seo_excerpt'] ?? null;
 		if ( $seo_title !== null ) {
@@ -675,9 +898,80 @@ class Meow_MWSEO_Rest
 		], 200 );
 	}
 
-	
+	function rest_ignore_seo_issue( $request ) {
+		$params = $request->get_json_params();
 
-	
+		// Validation
+		if ( !isset( $params['id'] ) || !isset( $params['test'] ) ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => 'Missing parameters. Required: id, test.',
+			], 400 );
+		}
+
+		$post_id = $params['id'];
+		$test_name = $params['test'];
+
+		// Get current ignored tests
+		$ignored_tests = get_post_meta( $post_id, '_mwseo_ignored_tests', true );
+		if ( !is_array( $ignored_tests ) ) {
+			$ignored_tests = [];
+		}
+
+		// Add test to ignored list if not already there
+		if ( !in_array( $test_name, $ignored_tests ) ) {
+			$ignored_tests[] = $test_name;
+			update_post_meta( $post_id, '_mwseo_ignored_tests', $ignored_tests );
+		}
+
+		// Recalculate score with ignored tests
+		$post = get_post( $post_id );
+		if ( $post ) {
+			// Get current analysis type from last run (default to 'quick' to preserve AI data)
+			$score = $this->core->calculate_seo_score( $post, 'quick' );
+		}
+
+		return new WP_REST_Response( [
+			'success' => true,
+			'message' => 'Issue ignored successfully.',
+			'data' => [
+				'ignored_tests' => $ignored_tests,
+				'new_score' => $score ?? null
+			]
+		], 200 );
+	}
+
+	function rest_reset_ignored_issues( $request ) {
+		$params = $request->get_json_params();
+
+		// Validation
+		if ( !isset( $params['id'] ) ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => 'Missing parameter. Required: id.',
+			], 400 );
+		}
+
+		$post_id = $params['id'];
+
+		// Delete ignored tests meta
+		delete_post_meta( $post_id, '_mwseo_ignored_tests' );
+
+		// Recalculate score without ignored tests
+		$post = get_post( $post_id );
+		if ( $post ) {
+			$score = $this->core->calculate_seo_score( $post, 'quick' );
+		}
+
+		return new WP_REST_Response( [
+			'success' => true,
+			'message' => 'Ignored issues reset successfully.',
+			'data' => [
+				'new_score' => $score ?? null
+			]
+		], 200 );
+	}
+
 	function rest_update_skip_option( $request ) {
 		$params = $request->get_json_params();
 		// Validation
@@ -691,9 +985,9 @@ class Meow_MWSEO_Rest
 		$post_id = $params['id'];
 		$skip = boolVal( $params['skip'] );
 
-		$this->update_or_delete_post_meta( $post_id, '_seo_status', $skip ? 'skip' : 'pending' );
-		$this->update_or_delete_post_meta( $post_id, '_seo_message', $skip ? 'This post has been skipped. No SEO score.' : null );
-		$this->update_or_delete_post_meta( $post_id, '_seo_score', null );
+		$this->update_or_delete_post_meta( $post_id, '_mwseo_status', $skip ? 'skip' : 'pending' );
+		$this->update_or_delete_post_meta( $post_id, '_mwseo_message', $skip ? 'This post has been skipped. No SEO score.' : null );
+		$this->update_or_delete_post_meta( $post_id, '_mwseo_score', null );
 
 		return new WP_REST_Response( [
 			'success' => true,
@@ -958,83 +1252,55 @@ class Meow_MWSEO_Rest
 		}
 	}
 
-	function rest_ai_magic_fix_new_suggestion( $request ){
-		try{
+	/**
+	 * Generate a solution for a specific SEO issue
+	 */
+	function rest_magic_fix_generate( $request ) {
+		try {
 			$params = $request->get_json_params();
-			$post = get_post( $params[ 'id' ] );
-			$field = $params[ 'field' ];
-	
-	
+			$post_id = $params['post_id'];
+			$issue_type = $params['issue_type'];
+
+			$post = get_post( $post_id );
 			if ( !$post ) {
 				return new WP_REST_Response([
 					'success' => false,
 					'message' => 'Post not found.',
 				], 404 );
 			}
-	
-			$ai_suggestion = Meow_MWSEO_Modules_Suggestions::prompt( $post, $field  );
-	
-			if ( empty( $ai_suggestion ) || is_null( $ai_suggestion ) ) {
+
+			// Check if AI Engine is available
+			global $mwai;
+			if ( is_null( $mwai ) || !isset( $mwai ) ) {
 				return new WP_REST_Response([
 					'success' => false,
-					'message' => 'AI suggestion is invalid.',
-				], 400 );
+					'message' => 'AI Engine is not available. Please make sure AI Engine plugin is installed and activated.',
+				], 500 );
 			}
-	
-			return new WP_REST_Response([
-				'success' => true,
-				'message' => 'OK',
-				'data' => str_replace('"', '', $ai_suggestion),
-			], 200 );
-	
-		}
-		catch( Exception $e)
-		{
-			return new WP_REST_Response([
-				'success' => false,
-				'message' => $e->getMessage(),
-			], 500 );
-		}
-	
-	}
 
-
-	function rest_ai_magic_fix_update_post( $request ){
-		try{
-			$params = $request->get_json_params();
-			$post = get_post( $params[ 'id' ] );
-	
-			if ( !$post ) {
+			// Use premium Magic Fix class
+			if ( !$this->core->pro || !$this->core->pro->magic_fix ) {
 				return new WP_REST_Response([
 					'success' => false,
-					'message' => 'Post not found.',
-				], 404 );
+					'message' => 'Magic Fix is not available. This is a premium feature.',
+				], 500 );
 			}
-			
-			$fix_result = $this->core->magic_fix( $post, $params[ 'fixes' ], true );
 
-			if ( $fix_result === false ) {
+			$result = $this->core->pro->magic_fix->generate_solution( $post, $issue_type );
+
+			if ( $result === false ) {
 				return new WP_REST_Response([
 					'success' => false,
-					'message' => 'Missing AI Engine.',
+					'message' => 'Could not generate solution. Please try again.',
 				], 200 );
 			}
 
-			// re-analyze the post after the fixes
-			$score = $this->core->calculate_seo_score( $post );
-	
 			return new WP_REST_Response([
 				'success' => true,
-				'message' => 'OK',
-				'data' => [
-					'id_received' => $params[ 'id' ],
-					'fixes_result' => $fix_result,
-				]
+				'data' => $result
 			], 200 );
-	
-		}
-		catch( Exception $e)
-		{
+
+		} catch( Exception $e ) {
 			$this->core->log('❌ ' . $e->getMessage());
 			return new WP_REST_Response([
 				'success' => false,
@@ -1043,11 +1309,17 @@ class Meow_MWSEO_Rest
 		}
 	}
 
-	function rest_ai_magic_fix( $request ){
-		try{
+	/**
+	 * Apply a solution to fix a specific SEO issue
+	 */
+	function rest_magic_fix_apply( $request ) {
+		try {
 			$params = $request->get_json_params();
-			$post = get_post( $params[ 'id' ] );
-	
+			$post_id = $params['post_id'];
+			$issue_type = $params['issue_type'];
+			$solution = $params['solution'];
+
+			$post = get_post( $post_id );
 			if ( !$post ) {
 				return new WP_REST_Response([
 					'success' => false,
@@ -1055,33 +1327,273 @@ class Meow_MWSEO_Rest
 				], 404 );
 			}
 
-			$fix_result = $this->core->magic_fix( $post, $params[ 'codes' ] );
-			if ( $fix_result === false ) {
+			// Use premium Magic Fix class
+			if ( !$this->core->pro || !$this->core->pro->magic_fix ) {
 				return new WP_REST_Response([
 					'success' => false,
-					'message' => 'Missing AI Engine.',
+					'message' => 'Magic Fix is not available. This is a premium feature.',
+				], 500 );
+			}
+
+			$result = $this->core->pro->magic_fix->apply_solution( $post, $issue_type, $solution );
+
+			if ( $result === false ) {
+				return new WP_REST_Response([
+					'success' => false,
+					'message' => 'Could not apply solution.',
 				], 200 );
 			}
 
+			// Don't recalculate score here - let user run analysis when ready
+			// This preserves the _mwseo_issues_fixed markers
+
 			return new WP_REST_Response([
 				'success' => true,
-				'message' => 'OK',
-				'data' => [
-					'id_received' => $params[ 'id' ],
-					'codes_received' => $params[ 'codes' ],
-					'fix_result' => $fix_result,
-				]
+				'message' => 'Solution applied successfully.',
+				'data' => $result
 			], 200 );
 
-		}
-		catch( Exception $e)
-		{
+		} catch( Exception $e ) {
 			$this->core->log('❌ ' . $e->getMessage());
 			return new WP_REST_Response([
 				'success' => false,
 				'message' => $e->getMessage(),
 			], 500 );
 		}
+	}
+
+	/**
+	 * Internal Links Step 1: Extract keywords from current post
+	 */
+	function rest_magic_fix_internal_links_step1( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$post_id = $params['post_id'];
+
+			$post = get_post( $post_id );
+			if ( !$post ) {
+				return new WP_REST_Response([ 'success' => false, 'message' => 'Post not found.' ], 404 );
+			}
+
+			if ( !$this->core->pro || !$this->core->pro->magic_fix ) {
+				return new WP_REST_Response([ 'success' => false, 'message' => 'Magic Fix is not available.' ], 500 );
+			}
+
+			// Call the magic_fix method for step 1
+			$result = $this->core->pro->magic_fix->internal_links_step1( $post );
+
+			return new WP_REST_Response([ 'success' => true, 'data' => $result ], 200 );
+
+		} catch( Exception $e ) {
+			$this->core->log('❌ Step 1 error: ' . $e->getMessage());
+			return new WP_REST_Response([ 'success' => false, 'message' => $e->getMessage() ], 500 );
+		}
+	}
+
+	/**
+	 * Internal Links Step 2: Build candidate list
+	 */
+	function rest_magic_fix_internal_links_step2( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$post_id = $params['post_id'];
+			$keywords = $params['keywords'];
+
+			$post = get_post( $post_id );
+			if ( !$post ) {
+				return new WP_REST_Response([ 'success' => false, 'message' => 'Post not found.' ], 404 );
+			}
+
+			if ( !$this->core->pro || !$this->core->pro->magic_fix ) {
+				return new WP_REST_Response([ 'success' => false, 'message' => 'Magic Fix is not available.' ], 500 );
+			}
+
+			$result = $this->core->pro->magic_fix->internal_links_step2( $post, $keywords );
+
+			return new WP_REST_Response([ 'success' => true, 'data' => $result ], 200 );
+
+		} catch( Exception $e ) {
+			$this->core->log('❌ Step 2 error: ' . $e->getMessage());
+			return new WP_REST_Response([ 'success' => false, 'message' => $e->getMessage() ], 500 );
+		}
+	}
+
+	/**
+	 * Internal Links Step 3: AI selects top posts
+	 */
+	function rest_magic_fix_internal_links_step3( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$post_id = $params['post_id'];
+			$candidates = $params['candidates'];
+
+			$post = get_post( $post_id );
+			if ( !$post ) {
+				return new WP_REST_Response([ 'success' => false, 'message' => 'Post not found.' ], 404 );
+			}
+
+			if ( !$this->core->pro || !$this->core->pro->magic_fix ) {
+				return new WP_REST_Response([ 'success' => false, 'message' => 'Magic Fix is not available.' ], 500 );
+			}
+
+			$result = $this->core->pro->magic_fix->internal_links_step3( $post, $candidates );
+
+			return new WP_REST_Response([ 'success' => true, 'data' => $result ], 200 );
+
+		} catch( Exception $e ) {
+			$this->core->log('❌ Step 3 error: ' . $e->getMessage());
+			return new WP_REST_Response([ 'success' => false, 'message' => $e->getMessage() ], 500 );
+		}
+	}
+
+	/**
+	 * Internal Links Step 4: Generate placements for a single post
+	 */
+	function rest_magic_fix_internal_links_step4( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$post_id = $params['post_id'];
+			$target_id = $params['target_id'];
+
+			$post = get_post( $post_id );
+			$target_post = get_post( $target_id );
+
+			if ( !$post || !$target_post ) {
+				return new WP_REST_Response([ 'success' => false, 'message' => 'Post not found.' ], 404 );
+			}
+
+			if ( !$this->core->pro || !$this->core->pro->magic_fix ) {
+				return new WP_REST_Response([ 'success' => false, 'message' => 'Magic Fix is not available.' ], 500 );
+			}
+
+			$result = $this->core->pro->magic_fix->internal_links_step4( $post, $target_post );
+
+			return new WP_REST_Response([ 'success' => true, 'data' => $result ], 200 );
+
+		} catch( Exception $e ) {
+			$this->core->log('❌ Step 4 error: ' . $e->getMessage());
+			return new WP_REST_Response([ 'success' => false, 'message' => $e->getMessage() ], 500 );
+		}
+	}
+
+	function rest_generate_daily_insight( $request ) {
+		try {
+			// Check if AI Engine is available
+			if ( !class_exists( 'Meow_MWAI_Core' ) ) {
+				return $this->error_response( 'AI Engine is not available.', 'ai_engine_unavailable', 503 );
+			}
+
+			global $mwai;
+
+			// Get the 20 posts with worst scores
+			$args = array(
+				'post_type' => $this->core->get_option( 'select_post_types', ['post'] ),
+				'posts_per_page' => 20,
+				'orderby' => 'meta_value_num',
+				'order' => 'ASC',
+				'meta_key' => '_mwseo_score',
+				'meta_query' => array(
+					array(
+						'key' => '_mwseo_score',
+						'compare' => 'EXISTS'
+					),
+					array(
+						'key' => '_mwseo_score',
+						'value' => 0,
+						'compare' => '>=',
+						'type' => 'NUMERIC'
+					)
+				)
+			);
+
+			$posts = get_posts( $args );
+
+			if ( empty( $posts ) ) {
+				return $this->error_response( 'No analyzed posts found.', 'no_posts', 404 );
+			}
+
+			// Prime meta cache
+			$post_ids = wp_list_pluck( $posts, 'ID' );
+			update_meta_cache( 'post', $post_ids );
+
+			// Build data for AI
+			$posts_data = [];
+			foreach ( $posts as $post ) {
+				$score = get_post_meta( $post->ID, '_mwseo_score', true );
+				$codes = get_post_meta( $post->ID, '_mwseo_codes', true );
+				$edit_link = get_edit_post_link( $post->ID, 'raw' );
+
+				// Format issue codes to be human-readable
+				$issues = [];
+				if ( is_array( $codes ) && !empty( $codes ) ) {
+					foreach ( $codes as $code ) {
+						// Convert snake_case to Title Case
+						$issues[] = ucwords( str_replace( '_', ' ', $code ) );
+					}
+				}
+
+				$posts_data[] = [
+					'title' => $post->post_title,
+					'score' => $score,
+					'issues' => $issues,
+					'edit_link' => $edit_link
+				];
+			}
+
+			// Create AI prompt
+			$prompt = "You are an SEO consultant. Below are the 20 posts with the lowest SEO scores from a website. Each post has a score (0-100), a list of SEO issues, and an edit link.\n\n";
+
+			foreach ( $posts_data as $idx => $data ) {
+				$prompt .= sprintf(
+					"Post %d: \"%s\" (Score: %d)\n",
+					$idx + 1,
+					$data['title'],
+					$data['score']
+				);
+				if ( !empty( $data['issues'] ) ) {
+					$prompt .= "Issues: " . implode( ', ', $data['issues'] ) . "\n";
+				}
+				$prompt .= "Edit link: " . $data['edit_link'] . "\n\n";
+			}
+
+			$prompt .= "Based on these posts, write TWO short paragraphs:\n\n";
+			$prompt .= "Paragraph 1: Start with a friendly greeting (Hi, Hello, Hey). Address the user directly (you, your). Identify the 2-3 main SEO issues affecting these posts and quick fixes. Be specific and actionable. Keep it under 3 sentences.\n\n";
+			$prompt .= "Paragraph 2: Give 3 specific examples using short references. For each, create a markdown link using a brief topic/keyword from the title (2-4 words max), not the full title. Format: 'the posts about [topic](edit_link), [topic](edit_link), and [topic](edit_link)'. Keep it under 2 sentences.\n\n";
+			$prompt .= "Use markdown for **bold** emphasis on issue names. Keep the tone friendly, personal, and encouraging. Address the user directly throughout. Total length: 5 sentences maximum across both paragraphs.";
+
+			// Get AI response
+			$insight_text = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo-engine' ] );
+
+			// Store insight with timestamp
+			$this->core->update_option( 'daily_insight_text', $insight_text );
+			$this->core->update_option( 'daily_insight_generated_at', current_time( 'mysql' ) );
+
+			return $this->success_response( [
+				'text' => $insight_text,
+				'generated_at' => current_time( 'mysql' )
+			] );
+
+		} catch ( Exception $e ) {
+			$this->core->log( '❌ Daily Insight error: ' . $e->getMessage() );
+			return $this->error_response( $e->getMessage(), 'generation_failed', 500 );
+		}
+	}
+
+	function rest_get_daily_insight( $request ) {
+		$text = $this->core->get_option( 'daily_insight_text', null );
+		$generated_at = $this->core->get_option( 'daily_insight_generated_at', null );
+
+		if ( !$text ) {
+			return $this->success_response( [
+				'text' => null,
+				'generated_at' => null
+			] );
+		}
+
+		return $this->success_response( [
+			'text' => $text,
+			'generated_at' => $generated_at
+		] );
 	}
 
 	function rest_ai_web_scraping( $request ) {
@@ -1154,7 +1666,7 @@ class Meow_MWSEO_Rest
 		try {
 			$params = $request->get_json_params();
 			$plugin = $params[ 'plugin' ];
-	
+
 			switch ( $plugin ) {
 				case 'rankmath':
 					$import = $this->core->import_rank_math();
@@ -1182,7 +1694,7 @@ class Meow_MWSEO_Rest
 					'message' => 'No posts found to import.',
 				], 200 );
 			}
-	
+
 		}
 		catch( Exception $e)
 		{
@@ -1190,6 +1702,45 @@ class Meow_MWSEO_Rest
 				'success' => false,
 				'message' => $e->getMessage(),
 			], 500 );
+		}
+	}
+
+	function rest_clear_ai_cache( $request ) {
+		try {
+			global $wpdb;
+
+			// Get all posts with SEO analysis data
+			$results = $wpdb->get_results(
+				"SELECT post_id, meta_value
+				FROM {$wpdb->postmeta}
+				WHERE meta_key = '_mwseo_analysis'",
+				ARRAY_A
+			);
+
+			$cleared_count = 0;
+
+			foreach ( $results as $row ) {
+				$post_id = $row['post_id'];
+				$analysis = maybe_unserialize( $row['meta_value'] );
+
+				// If analysis has AI data, remove it
+				if ( is_array( $analysis ) && isset( $analysis['ai'] ) ) {
+					unset( $analysis['ai'] );
+					update_post_meta( $post_id, '_mwseo_analysis', $analysis );
+					$cleared_count++;
+				}
+			}
+
+			return $this->success_response(
+				[ 'cleared_count' => $cleared_count ],
+				$cleared_count > 0
+					? "AI cache cleared for $cleared_count post(s)."
+					: "No AI cache found to clear."
+			);
+
+		} catch ( Exception $e ) {
+			$this->core->log( '❌ Clear AI cache error: ' . $e->getMessage() );
+			return $this->error_response( $e->getMessage(), 'clear_cache_failed', 500 );
 		}
 	}
 
@@ -1205,7 +1756,7 @@ class Meow_MWSEO_Rest
 				], 404 );
 			}
 	
-			$keywords = get_post_meta( $post->ID, '_seo_engine_ai_keywords', true );
+			$keywords = get_post_meta( $post->ID, '_mwseo_keywords', true );
 	
 			return new WP_REST_Response([
 				'success' => true,
@@ -1246,7 +1797,7 @@ class Meow_MWSEO_Rest
 		foreach ( $statuses as $status ) {
 			$domain = $status->label_count["domain"] ?? 'core';
 
-			if( $domain === 'core' || $domain === $type_to_domain[$post_type] ) {
+			if( $domain === 'core' || ( isset($type_to_domain[$post_type]) && $domain === $type_to_domain[$post_type] ) ) {
 				$status_list[] = [
 					'slug' => $status->name,
 					'name' => $status->label,
@@ -1463,6 +2014,7 @@ class Meow_MWSEO_Rest
 
 	#region Analytics
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function rest_get_analytics_data( $request ) {
 		try {
 			$params = $request->get_json_params();
@@ -1489,6 +2041,7 @@ class Meow_MWSEO_Rest
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function rest_get_analytics_summary( $request ) {
 		try {
 			$params = $request->get_json_params();
@@ -1510,6 +2063,7 @@ class Meow_MWSEO_Rest
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function rest_get_top_posts( $request ) {
 		try {
 			$params = $request->get_json_params();
@@ -1519,6 +2073,86 @@ class Meow_MWSEO_Rest
 				'limit' => isset( $params['limit'] ) ? intval( $params['limit'] ) : 10
 			);
 			$data = $this->core->get_top_posts( $args );
+
+			return new WP_REST_Response( [
+				'success' => true,
+				'data' => $data
+			], 200 );
+
+		}
+		catch ( Exception $e ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => $e->getMessage()
+			], 500 );
+		}
+	}
+
+	function rest_get_ai_agents_summary( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$start_date = isset( $params['start_date'] ) ? $params['start_date'] : null;
+			$end_date = isset( $params['end_date'] ) ? $params['end_date'] : null;
+			$data = $this->core->get_ai_agents_summary( $start_date, $end_date );
+
+			return new WP_REST_Response( [
+				'success' => true,
+				'data' => $data
+			], 200 );
+
+		}
+		catch ( Exception $e ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => $e->getMessage()
+			], 500 );
+		}
+	}
+
+	function rest_get_ai_agent_details( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$bot_name = isset( $params['bot_name'] ) ? $params['bot_name'] : null;
+			$start_date = isset( $params['start_date'] ) ? $params['start_date'] : null;
+			$end_date = isset( $params['end_date'] ) ? $params['end_date'] : null;
+			
+			if ( !$bot_name ) {
+				return new WP_REST_Response( [
+					'success' => false,
+					'message' => 'Bot name is required'
+				], 400 );
+			}
+
+			$data = $this->core->get_ai_agent_details( $bot_name, $start_date, $end_date );
+
+			return new WP_REST_Response( [
+				'success' => true,
+				'data' => $data
+			], 200 );
+
+		}
+		catch ( Exception $e ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => $e->getMessage()
+			], 500 );
+		}
+	}
+
+	function rest_get_ai_agents_by_post( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$post_id = isset( $params['post_id'] ) ? intval( $params['post_id'] ) : null;
+			$days = isset( $params['days'] ) ? intval( $params['days'] ) : 30;
+
+			if ( !$post_id ) {
+				return new WP_REST_Response( [
+					'success' => false,
+					'message' => 'Post ID is required'
+				], 400 );
+			}
+
+			$data = $this->core->get_ai_agents_by_post( $post_id, $days );
 
 			return new WP_REST_Response( [
 				'success' => true,
@@ -1574,6 +2208,7 @@ class Meow_MWSEO_Rest
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function rest_get_google_analytics_data( $request ) {
 		try {
 			$params = $request->get_json_params();
@@ -1599,6 +2234,7 @@ class Meow_MWSEO_Rest
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function rest_get_google_analytics_summary( $request ) {
 		try {
 			$params = $request->get_json_params();
@@ -1621,6 +2257,7 @@ class Meow_MWSEO_Rest
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function rest_get_google_analytics_top_posts( $request ) {
 		try {
 			$params = $request->get_json_params();
@@ -1646,6 +2283,7 @@ class Meow_MWSEO_Rest
 		}
 	}
 
+	// TODO [2025]: Refactor to unified analytics provider interface
 	function rest_get_google_analytics_realtime( $request ) {
 		try {
 			$data = $this->core->get_google_analytics_realtime_data();
@@ -1660,6 +2298,105 @@ class Meow_MWSEO_Rest
 				'success' => false,
 				'message' => $e->getMessage()
 			], 500 );
+		}
+	}
+
+	// Plausible Analytics
+
+	// TODO [2025]: Refactor to unified analytics provider interface
+	function rest_get_plausible_analytics_data( $request ) {
+		try {
+			$params = $request->get_json_params();
+			$args = array(
+				'start_date' => isset( $params['start_date'] ) ? $params['start_date'] : null,
+				'end_date' => isset( $params['end_date'] ) ? $params['end_date'] : null,
+				'group_by' => isset( $params['group_by'] ) ? $params['group_by'] : 'day',
+				'limit' => isset( $params['limit'] ) ? intval( $params['limit'] ) : 100
+			);
+			$data = $this->core->get_plausible_analytics_data( $args );
+
+			return new WP_REST_Response( [
+				'success' => true,
+				'data' => $data
+			], 200 );
+
+		} catch ( Exception $e ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => $e->getMessage()
+			], 500 );
+		}
+	}
+
+	// TODO [2025]: Refactor to unified analytics provider interface
+	function rest_get_plausible_analytics_summary( $request ) {
+		try {
+			$params = $request->get_json_params();
+
+			$start_date = isset( $params['start_date'] ) ? $params['start_date'] : null;
+			$end_date = isset( $params['end_date'] ) ? $params['end_date'] : null;
+
+			$data = $this->core->get_plausible_analytics_summary( $start_date, $end_date );
+
+			return new WP_REST_Response( [
+				'success' => true,
+				'data' => $data
+			], 200 );
+
+		} catch ( Exception $e ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => $e->getMessage()
+			], 500 );
+		}
+	}
+
+	// TODO [2025]: Refactor to unified analytics provider interface
+	function rest_get_plausible_analytics_top_posts( $request ) {
+		try {
+			$params = $request->get_json_params();
+
+			$start_date = isset( $params['start_date'] ) ? $params['start_date'] : null;
+			$end_date = isset( $params['end_date'] ) ? $params['end_date'] : null;
+			$limit = isset( $params['limit'] ) ? intval( $params['limit'] ) : 10;
+
+			$data = $this->core->get_plausible_analytics_top_posts( $start_date, $end_date, $limit );
+
+			return new WP_REST_Response( [
+				'success' => true,
+				'data' => $data
+			], 200 );
+
+		} catch ( Exception $e ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'message' => $e->getMessage()
+			], 500 );
+		}
+	}
+
+	function rest_reset_data( $request ) {
+		try {
+			global $wpdb;
+			$prefix = $wpdb->prefix;
+
+			// Delete all SEO analysis data from post meta
+			$wpdb->query( "DELETE FROM {$prefix}postmeta WHERE meta_key LIKE '_mwseo_%'" );
+
+			// Delete analytics tables if they exist
+			$analytics_table = $prefix . 'mwseo_analytics';
+			$ai_agents_table = $prefix . 'mwseo_ai_agents';
+
+			$wpdb->query( "TRUNCATE TABLE {$analytics_table}" );
+			$wpdb->query( "TRUNCATE TABLE {$ai_agents_table}" );
+
+			// Clear any cached data
+			wp_cache_flush();
+
+			return $this->success_response( null, 'All SEO Engine data has been reset successfully.' );
+
+		} catch ( Exception $e ) {
+			return $this->error_response( $e->getMessage(), 'reset_data_failed', 500 );
 		}
 	}
 
