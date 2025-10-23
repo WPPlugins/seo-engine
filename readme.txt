@@ -4,7 +4,7 @@ Tags: seo, ai, analytics, google, optimization
 Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 6.8
-Stable tag: 0.4.8
+Stable tag: 0.4.9
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@ Modern, AI-powered SEO for WordPress. No bloat, just results.
 
 Stop fighting bloated SEO plugins that promise everything while turning your WordPress into a slower experience! 😘
 
-SEO Engine focuses on what actually matters: **Content Quality** and **Technical Excellence**.
+SEO Engine focuses on what actually matters: **Content Quality** and **Technical Excellence**. It implements AI in its free version and provides full MCP support.
 
 == Core Modules ==
 
@@ -25,7 +25,10 @@ SEO Engine focuses on what actually matters: **Content Quality** and **Technical
 Analyze and optimize your content with AI-powered insights. Get real-time scores, actionable suggestions, and automated fixes—all from one clean dashboard.
 
 🛠️ **Technical SEO**
-Handle sitemaps, robots.txt, canonical URLs, meta tags, and structured data. Everything search engines need, without the complexity.
+All the SEO basics, straight to the point. No endless settings for features you don't need—just what actually matters.
+
+🧠 **Intelligence Features**
+Full MCP support means your entire site's SEO data is queryable via ChatGPT or Claude. Ask anything, get insights, automate workflows—all in the Free version, unlike other SEO plugins.
 
 🎯 **Analytics & Tracking**
 Connect to Google Analytics, Plausible Analytics, or use built-in privacy-friendly tracking. Monitor AI bot visits, Core Web Vitals, and performance, all in one place.
@@ -65,11 +68,27 @@ Your content is your SEO foundation. SEO Engine helps you write better, rank hig
 
 == 🛠️ Technical SEO ==
 
+All the basics you need, without the bloat. Most SEO plugins bury essential features under endless settings. SEO Engine gets straight to the point—giving you settings only for what actually matters.
+
 * Smart Sitemaps
 * Robots.txt Editor
 * Canonical URLs
 * Meta Tags
 * Structured Data
+
+== 🧠 Intelligence Features ==
+
+The entire SEO Engine has full MCP (Model Context Protocol) support, so everything can be queried via ChatGPT or Claude. Intelligence features are included in the Free version.
+
+**What You Can Do:**
+
+* Get automated daily summaries
+* Generate meta descriptions automatically
+* Suggest relevant keywords
+* Rewrite content for better readability
+* Bulk-optimize your entire site
+* Multi-language content generation
+* Query your SEO data via ChatGPT or Claude using MCP
 
 == 🎯 Analytics & Tracking ==
 
@@ -96,15 +115,6 @@ Understand your traffic, monitor performance, all from your WordPress dashboard.
 * Anthropic (Claude)
 * Google (Gemini)
 * Perplexity, Meta, Microsoft, and more!
-
-== Intelligence Features ==
-
-* Get automated daily summaries
-* Generate meta descriptions automatically
-* Suggest relevant keywords
-* Rewrite content for better readability
-* Bulk-optimize your entire site
-* Multi-language content generation
 
 == Pro Features ==
 
@@ -180,7 +190,7 @@ SEO Engine works with Polylang, including post filtering and automatic AI langua
 
 == Changelog ==
 
-= 0.4.8 (2025/10/23) =
+= 0.4.9 (2025/10/23) =
 * 🥳 This is the biggest update in SEO Engine’s history! A complete redesign from the ground up! Every part of the plugin has been improved: UI, performance, intelligence, analytics, and the overall experience.
 * Add: Magic Fix 2.0 with smarter ALT-text generation, internal-link suggestions, and a new “Find All Solutions” button.
 * Fix: Grammar & typo fixer rebuilt with HTML-aware context matching and full-content caching.
@@ -204,6 +214,8 @@ SEO Engine works with Polylang, including post filtering and automatic AI langua
 * Fix: Major performance boost with smarter caching and fewer API calls.
 * Add: Smarter penalty-based scoring system with post-type thresholds.
 * Update: Entire codebase modernized for stability, memory use, and Meow Apps architecture alignment.
+* Add: CJK language support to improve SEO scoring accuracy for Chinese, Japanese, and Korean content.
+* Update: Enhanced and consolidated MCP tools for a better user experience and streamlined functionality.
 
 = 0.4.3 (2025/10/10) =
 * Add: Vision and product details features to WooCommerce AI.

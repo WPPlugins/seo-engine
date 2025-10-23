@@ -181,8 +181,17 @@ class Meow_MWSEO_Score {
 			'links' => ['internal' => [], 'external' => []],
 		];
 
-		// Word count
-		$analysis['word_count'] = str_word_count( $analysis['content'] );
+		// Word count with CJK fallback
+		$word_count = str_word_count( $analysis['content'] );
+
+		// CJK override: If content is mostly CJK and word count is near zero, estimate from character length
+		if ( $word_count < 10 && $this->mwseo_is_mostly_cjk( $analysis['content'] ) ) {
+			// Estimate word count: each CJK character ≈ 0.6 words (conservative multiplier)
+			$char_length = mb_strlen( $analysis['content'], 'UTF-8' );
+			$word_count = max( 1, floor( $char_length * 0.6 ) );
+		}
+
+		$analysis['word_count'] = $word_count;
 
 		// Extract images
 		preg_match_all( '/<img[^>]+>/i', $analysis['content_html'], $images );
@@ -1101,6 +1110,14 @@ class Meow_MWSEO_Score {
 
 		if ( $len === 0 ) return 0;
 
+		// CJK override: For overwhelmingly CJK titles, use character-width check instead
+		if ( $this->mwseo_is_mostly_cjk( $title ) ) {
+			$width = mb_strwidth( $title, 'UTF-8' );
+			// Auto-pass up to 40 mb_strwidth characters for CJK titles
+			return $width <= 40 ? 100 : 80;
+		}
+
+		// Standard English path: 30–60 character range
 		$min = $this->get_option( 'title_length_min', 30 );
 		$max = $this->get_option( 'title_length_max', 60 );
 
@@ -1113,6 +1130,14 @@ class Meow_MWSEO_Score {
 		$words = explode( '-', $slug );
 		$word_count = count( $words );
 
+		// CJK override: For overwhelmingly CJK slugs, treat character count as word count
+		if ( $this->mwseo_is_mostly_cjk( $slug ) ) {
+			// Skip word-count rule for CJK slugs, just check length
+			// Auto-pass if shorter than 30 characters
+			return $len <= 30 ? 100 : 60;
+		}
+
+		// Standard English path: 2–6 hyphenated words
 		// Full penalty: length > 50 OR words < 2 OR words > 6
 		if ( $len > 50 || $word_count < 2 || $word_count > 6 ) {
 			// Partial penalty: length 41-50 OR words = 7
@@ -1345,6 +1370,30 @@ class Meow_MWSEO_Score {
 	// ========================================
 	// HELPER FUNCTIONS
 	// ========================================
+
+	/**
+	 * Detect if text is mostly CJK (Chinese, Japanese, Korean)
+	 * @param string $text Text to analyze
+	 * @param float $threshold Ratio threshold (default 0.9 = 90%)
+	 * @return bool True if text is ≥90% CJK characters
+	 */
+	private function mwseo_is_mostly_cjk( $text, $threshold = 0.9 ) {
+		if ( empty( $text ) ) {
+			return false;
+		}
+
+		$text_length = mb_strlen( $text, 'UTF-8' );
+		if ( $text_length === 0 ) {
+			return false;
+		}
+
+		// Count CJK characters (Han/Chinese, Hiragana, Katakana, Hangul/Korean)
+		preg_match_all( '/[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]/u', $text, $matches );
+		$cjk_count = count( $matches[0] );
+
+		$ratio = $cjk_count / $text_length;
+		return $ratio >= $threshold;
+	}
 
 	private function calculate_recommended_length( $intent, $current_word_count ) {
 		// Define ideal ranges for each intent type
