@@ -550,7 +550,7 @@ class Meow_MWSEO_Rest
 		}
 
 		// Get the status filter
-		$status = $this->core->get_option('default_post_status', 'any');
+		$status = $this->core->get_option('default_post_status', 'publish');
 
 		$total_counts = [
 			'pending' => 0,
