@@ -920,6 +920,9 @@ class Meow_MWSEO_Core
 			$options['readability_treshold'] = 50;
 		}
 
+		// Always force analyze_buffer to 1 - analyzing multiple posts at once causes performance issues
+		$options['analyze_buffer'] = 1;
+
 		// AI Engine - check status but DON'T modify stored options
 		global $mwai;
 
@@ -1016,7 +1019,9 @@ class Meow_MWSEO_Core
 			'analytics_method' => 'none', // 'none', 'private', 'google'
 			
 			// Analytics Options
-			'analytics_track_ai_agents' => true,
+			'bots_track' => true,
+			'bots_instructions' => false,
+			'bots_instructions_content' => '',
 			// Private Analytics
 			'general_analytics' => false,
 			'analytics_track_logged_users' => false,

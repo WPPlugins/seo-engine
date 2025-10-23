@@ -81,7 +81,7 @@ class Meow_MWSEO_Score {
 	/**
 	 * Main calculation function - analyzes and scores a post
 	 * @param object $post WordPress post object
-	 * @param string $analysis_type 'quick' for basic checks only, 'full' for AI analysis
+	 * @param string $analysis_type 'quick' for basic checks only, 'full' for AI analysis, 'baseline' for technical only
 	 */
 	public function calculate( $post, $analysis_type = 'full' ) {
 		// Collect content signals
@@ -90,6 +90,14 @@ class Meow_MWSEO_Score {
 		// AI stage (only run for 'full' analysis and if AI is enabled)
 		if ( $analysis_type === 'full' && $this->ai_enabled ) {
 			$analysis['ai'] = $this->analyze_ai( $post, $analysis );
+		} else if ( $analysis_type === 'baseline' ) {
+			// For baseline, preserve existing AI data or use empty defaults
+			$existing_data = get_post_meta( $post->ID, '_mwseo_analysis', true );
+			if ( $existing_data && isset( $existing_data['ai'] ) ) {
+				$analysis['ai'] = $existing_data['ai'];
+			} else {
+				$analysis['ai'] = $this->get_default_ai_data();
+			}
 		} else {
 			if ( $analysis_type === 'full' ) {
 				$analysis['ai'] = $this->get_default_ai_data();
@@ -1497,5 +1505,181 @@ class Meow_MWSEO_Score {
 		];
 
 		return $actions[$test_name] ?? 'Review ' . str_replace( '_', ' ', $test_name );
+	}
+
+	/**
+	 * Get list of enabled AI steps for progressive analysis
+	 * Returns array of step names that should be run
+	 */
+	public function get_enabled_ai_steps() {
+		$steps = [];
+
+		// Core AI steps (always run if AI is enabled)
+		$steps[] = 'summary'; // Includes intent, entities, semantic alignment
+
+		// Optional AI checks based on settings
+		if ( $this->core->get_option( 'check_grammar_typos', false ) ) {
+			$steps[] = 'grammar';
+		}
+		if ( $this->core->get_option( 'check_authenticity_originality', false ) ) {
+			$steps[] = 'authenticity';
+		}
+		if ( $this->core->get_option( 'check_personality_engagement', false ) ) {
+			$steps[] = 'personality';
+		}
+		if ( $this->core->get_option( 'check_structure_quality', false ) ) {
+			$steps[] = 'structure';
+		}
+		if ( $this->core->get_option( 'check_readability_score', false ) ) {
+			$steps[] = 'readability';
+		}
+		if ( $this->core->get_option( 'check_topic_completeness', false ) ) {
+			$steps[] = 'topic';
+		}
+
+		return $steps;
+	}
+
+	/**
+	 * Run a single AI analysis step
+	 * @param object $post WordPress post object
+	 * @param string $step Step name (summary, grammar, authenticity, etc.)
+	 * @return array|false Step result data or false on error
+	 */
+	public function run_ai_step( $post, $step ) {
+		global $mwai;
+
+		if ( !$mwai || !method_exists( $mwai, 'simpleTextQuery' ) ) {
+			return false;
+		}
+
+		// Get current analysis data
+		$analysis = $this->analyze_post( $post );
+
+		try {
+			switch ( $step ) {
+				case 'summary':
+					return $this->run_summary_step( $post, $analysis );
+
+				case 'grammar':
+					$result = $this->analyze_grammar( $analysis );
+					return [
+						'grammar_score' => $result['score'],
+						'grammar_feedback' => $result['feedback']
+					];
+
+				case 'authenticity':
+					$result = $this->analyze_authenticity_originality( $analysis );
+					return [
+						'authenticity_score' => $result['score'],
+						'authenticity_feedback' => $result['feedback']
+					];
+
+				case 'personality':
+					$result = $this->analyze_personality_engagement( $analysis );
+					return [
+						'personality_score' => $result['score'],
+						'personality_feedback' => $result['feedback']
+					];
+
+				case 'structure':
+					return [
+						'structure_score' => $this->analyze_structure_quality( $analysis )
+					];
+
+				case 'readability':
+					$result = $this->analyze_readability( $analysis );
+					return [
+						'readability_score' => $result['score'],
+						'readability_feedback' => $result['feedback']
+					];
+
+				case 'topic':
+					$result = $this->analyze_topic_completeness( $analysis );
+					return [
+						'topic_completeness' => $result['score'],
+						'topic_feedback' => $result['feedback']
+					];
+
+				default:
+					return false;
+			}
+		} catch ( Exception $e ) {
+			error_log( 'SEO Engine AI Step Error (' . $step . '): ' . $e->getMessage() );
+			return false;
+		}
+	}
+
+	/**
+	 * Run the summary step (includes intent, entities, semantic alignment)
+	 */
+	private function run_summary_step( $post, $analysis ) {
+		global $mwai;
+
+		$summary_prompt = "Analyze this content and provide:\n1. A one-sentence summary (max 90 chars)\n2. Content intent (choose one: QuickAnswer, Guide, HowTo, Product, Local, News, or General)\n3. Key entities/topics (max 5)\n\nTitle: {$analysis['title']}\nContent: " . substr( $analysis['content'], 0, 1000 ) . "\n\nRespond in JSON format: {\"summary\": \"...\", \"intent\": \"...\", \"entities\": [...], \"confidence\": 0.0-1.0}";
+
+		$response = $mwai->simpleTextQuery( $summary_prompt );
+
+		// Remove markdown code blocks if present
+		$response = preg_replace( '/```json\s*/', '', $response );
+		$response = preg_replace( '/```\s*$/', '', $response );
+		$response = trim( $response );
+
+		// Try to parse JSON from response
+		$summary_result = json_decode( $response, true );
+
+		$result = [
+			'summary' => '',
+			'intent' => 'General',
+			'entities' => [],
+			'confidence' => 0.5,
+			'semantic_alignment' => 0.0,
+			'recommended_length' => []
+		];
+
+		if ( $summary_result && is_array( $summary_result ) ) {
+			$result['summary'] = $summary_result['summary'] ?? '';
+			$result['intent'] = $summary_result['intent'] ?? 'General';
+			$result['entities'] = $summary_result['entities'] ?? [];
+			$result['confidence'] = floatval( $summary_result['confidence'] ?? 0.5 );
+		}
+
+		// Calculate semantic alignment
+		$result['semantic_alignment'] = $this->calculate_semantic_alignment( $post, $analysis );
+
+		// Calculate recommended content length based on intent
+		$result['recommended_length'] = $this->calculate_recommended_length( $result['intent'], $analysis['word_count'] );
+
+		return $result;
+	}
+
+	/**
+	 * Merge AI step result into existing analysis data
+	 * @param int $post_id Post ID
+	 * @param array $step_data Step result from run_ai_step()
+	 * @return bool Success
+	 */
+	public function merge_ai_step( $post_id, $step_data ) {
+		$existing_data = get_post_meta( $post_id, '_mwseo_analysis', true );
+
+		if ( !$existing_data || !isset( $existing_data['ai'] ) ) {
+			return false;
+		}
+
+		// Merge the step data into AI section
+		$existing_data['ai'] = array_merge( $existing_data['ai'], $step_data );
+
+		// Update the post meta
+		update_post_meta( $post_id, '_mwseo_analysis', $existing_data );
+
+		// Recalculate overall score with new AI data
+		$post = get_post( $post_id );
+		if ( $post ) {
+			$result = $this->calculate( $post, 'baseline' ); // Use baseline to preserve the updated AI data
+			update_post_meta( $post_id, '_mwseo_overall', $result['overall'] );
+			update_post_meta( $post_id, '_mwseo_score', $result['overall'] );
+		}
+
+		return true;
 	}
 }

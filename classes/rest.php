@@ -252,6 +252,16 @@ class Meow_MWSEO_Rest
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_start_analysis' )
 			) );
+			register_rest_route( $this->namespace, '/analysis/baseline', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_analysis_baseline' )
+			) );
+			register_rest_route( $this->namespace, '/analysis/ai-step', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_analysis_ai_step' )
+			) );
 			register_rest_route( $this->namespace, '/get_all_ids', array(
 				'methods' => 'GET',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
@@ -2412,6 +2422,140 @@ class Meow_MWSEO_Rest
 
 		} catch ( Exception $e ) {
 			return $this->error_response( $e->getMessage(), 'reset_data_failed', 500 );
+		}
+	}
+
+	/**
+	 * Baseline analysis - runs technical checks only, returns AI steps to run
+	 * POST /analysis/baseline
+	 * Body: { post_id: 123 }
+	 */
+	function rest_analysis_baseline( $request ) {
+		global $mwseo_score;
+
+		try {
+			$params = $request->get_json_params();
+			$post_id = $params['post_id'] ?? null;
+
+			if ( !$post_id ) {
+				return $this->error_response( 'Missing post_id parameter', 'missing_post_id', 400 );
+			}
+
+			$post = get_post( $post_id );
+			if ( !$post ) {
+				return $this->error_response( 'Post not found', 'post_not_found', 404 );
+			}
+
+			if ( !$mwseo_score ) {
+				return $this->error_response( 'Score module not initialized', 'score_module_error', 500 );
+			}
+
+			// Generate a session ID
+			$session_id = wp_generate_uuid4();
+
+			// Store session metadata
+			update_post_meta( $post_id, '_mwseo_analysis_session', [
+				'session_id' => $session_id,
+				'started_at' => time(),
+			] );
+
+			// Run baseline analysis (technical checks only)
+			$result = $this->core->calculate_seo_score( $post, 'baseline' );
+
+			// Get list of AI steps to run
+			$ai_steps = $mwseo_score->get_enabled_ai_steps();
+
+			// Get the updated post data
+			$score_data = get_post_meta( $post_id, '_mwseo_analysis', true );
+
+			return new WP_REST_Response( [
+				'success' => true,
+				'session_id' => $session_id,
+				'ai_steps' => $ai_steps,
+				'result' => $result,
+				'analysis' => $score_data,
+			], 200 );
+
+		} catch ( Exception $e ) {
+			return $this->error_response( $e->getMessage(), 'baseline_analysis_failed', 500 );
+		}
+	}
+
+	/**
+	 * Run a single AI analysis step
+	 * POST /analysis/ai-step
+	 * Body: { post_id: 123, step: 'grammar', session_id: 'uuid' }
+	 */
+	function rest_analysis_ai_step( $request ) {
+		global $mwseo_score;
+
+		try {
+			$params = $request->get_json_params();
+			$post_id = $params['post_id'] ?? null;
+			$step = $params['step'] ?? null;
+			$session_id = $params['session_id'] ?? null;
+
+			if ( !$post_id || !$step || !$session_id ) {
+				return $this->error_response( 'Missing required parameters', 'missing_parameters', 400 );
+			}
+
+			// Check if session is still valid
+			$session_meta = get_post_meta( $post_id, '_mwseo_analysis_session', true );
+			if ( !$session_meta || $session_meta['session_id'] !== $session_id ) {
+				return new WP_REST_Response( [
+					'success' => false,
+					'code' => 'stale_session',
+					'message' => 'Session has been superseded by a newer analysis'
+				], 200 ); // Return 200 so client can handle gracefully
+			}
+
+			$post = get_post( $post_id );
+			if ( !$post ) {
+				return $this->error_response( 'Post not found', 'post_not_found', 404 );
+			}
+
+			if ( !$mwseo_score ) {
+				return $this->error_response( 'Score module not initialized', 'score_module_error', 500 );
+			}
+
+			// Run the AI step
+			$step_result = $mwseo_score->run_ai_step( $post, $step );
+
+			if ( $step_result === false ) {
+				return new WP_REST_Response( [
+					'success' => false,
+					'code' => 'ai_error',
+					'message' => 'AI step failed',
+					'step' => $step
+				], 200 ); // Return 200 so client can decide to retry or skip
+			}
+
+			// Merge the step result into the analysis
+			$merged = $mwseo_score->merge_ai_step( $post_id, $step_result );
+
+			if ( !$merged ) {
+				return $this->error_response( 'Failed to merge AI step result', 'merge_failed', 500 );
+			}
+
+			// Get updated analysis data
+			$score_data = get_post_meta( $post_id, '_mwseo_analysis', true );
+			$overall_score = get_post_meta( $post_id, '_mwseo_overall', true );
+
+			return new WP_REST_Response( [
+				'success' => true,
+				'step' => $step,
+				'step_data' => $step_result,
+				'analysis' => $score_data,
+				'overall_score' => $overall_score
+			], 200 );
+
+		} catch ( Exception $e ) {
+			return new WP_REST_Response( [
+				'success' => false,
+				'code' => 'ai_step_exception',
+				'message' => $e->getMessage(),
+				'step' => $step ?? 'unknown'
+			], 200 ); // Return 200 so client can handle gracefully
 		}
 	}
 

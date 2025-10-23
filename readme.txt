@@ -4,7 +4,7 @@ Tags: seo, ai, analytics, google, optimization
 Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 6.8
-Stable tag: 0.4.6
+Stable tag: 0.4.7
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -180,11 +180,12 @@ SEO Engine works with Polylang, including post filtering and automatic AI langua
 
 == Changelog ==
 
-= 0.4.6 (2025/10/22) =
+= 0.4.7 (2025/10/23) =
 * 🥳 This is the biggest update in SEO Engine’s history! A complete redesign from the ground up! Every part of the plugin has been improved: UI, performance, intelligence, analytics, and the overall experience.
 * Add: Magic Fix 2.0 with smarter ALT-text generation, internal-link suggestions, and a new “Find All Solutions” button.
 * Fix: Grammar & typo fixer rebuilt with HTML-aware context matching and full-content caching.
 * Info: Unified AI engine replaces the old Magic Fix system.
+* Add: AI Agent instructions.
 * Add: Plausible Analytics integration alongside Google Analytics and Private Analytics.
 * Add: Daily Insights feature summarizing your SEO and traffic performance.
 * Add: AI Bot Tracking to monitor visits from GPTBot, Claude, Gemini, and more.
