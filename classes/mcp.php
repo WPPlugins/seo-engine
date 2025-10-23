@@ -461,67 +461,162 @@ class Meow_MWSEO_MCP {
       ]
     ];
 
-    // Bot Analytics
+    // Bot Analytics - Advanced Tools
     $tools[] = [
-      'name' => 'mwseo_get_bot_traffic',
-      'description' => 'Get summary of AI bot traffic to the website. Shows visits from different AI crawlers like GPTBot (OpenAI), ClaudeBot (Anthropic), Google-Extended, and others. Useful for understanding which AI systems are indexing your content.',
+      'name' => 'mwseo_query_bot_traffic',
+      'description' => 'Flexible query tool for AI bot traffic with timeline analysis and rollups. Returns both aggregate statistics and time-series data to answer questions like "Show me ClaudeBot activity on my pricing page this month, grouped by day" or "What\'s the overall bot traffic trend?". This single tool covers most bot traffic analysis needs including trends, top pages, and specific post tracking.',
       'category' => 'SEO Engine',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
           'start_date' => [
             'type' => 'string',
-            'description' => 'Start date in YYYY-MM-DD format. Optional, defaults to last 30 days.'
+            'description' => 'Start date in YYYY-MM-DD format. Defaults to 30 days ago if omitted. Example: "2025-10-01"'
           ],
           'end_date' => [
             'type' => 'string',
-            'description' => 'End date in YYYY-MM-DD format. Optional, defaults to today.'
+            'description' => 'End date in YYYY-MM-DD format. Defaults to today if omitted. Example: "2025-10-23"'
+          ],
+          'post_id' => [
+            'type' => 'integer',
+            'description' => 'Optional: Filter by specific post ID to see bot traffic for a single post. Omit to see site-wide traffic.'
+          ],
+          'bot_name' => [
+            'type' => 'string',
+            'description' => 'Optional: Filter by specific bot name (e.g., "GPTBot", "ClaudeBot", "Google-Extended", "PerplexityBot"). Omit to see all bots. Case-sensitive exact match.'
+          ],
+          'group_by' => [
+            'type' => 'string',
+            'description' => 'Optional: Time grouping for trend analysis. Options: "hour" (hourly breakdown), "day" (daily breakdown - most common), "week" (weekly aggregates), "month" (monthly aggregates). Omit for aggregates only without timeline.',
+            'enum' => ['hour', 'day', 'week', 'month']
+          ],
+          'metric' => [
+            'type' => 'string',
+            'description' => 'Metric to track in time-series. Options: "visits" (count of bot visits - default), "unique_posts" (number of different posts visited per period). Only relevant when group_by is specified.',
+            'default' => 'visits',
+            'enum' => ['visits', 'unique_posts']
           ]
         ]
       ]
     ];
 
     $tools[] = [
-      'name' => 'mwseo_get_bots_by_post',
-      'description' => 'Get which AI bots have visited a specific post. Shows detailed bot activity for a single post including visit counts from different AI crawlers.',
+      'name' => 'mwseo_rank_posts_for_bots',
+      'description' => 'Rank posts by bot visit frequency to find most or least visited content. Perfect for discovering which content attracts AI crawlers (most visited) or which published posts are being ignored (least visited). Supports filtering by bot type, post type, and minimum visit thresholds.',
       'category' => 'SEO Engine',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
-          'post_id' => [
+          'order' => [
+            'type' => 'string',
+            'description' => 'Ranking order: "most" returns highest-traffic posts first (popular content), "least" returns lowest-traffic posts first (neglected content). Default is "most".',
+            'default' => 'most',
+            'enum' => ['most', 'least']
+          ],
+          'limit' => [
             'type' => 'integer',
-            'description' => 'The WordPress post ID'
+            'description' => 'Maximum number of posts to return. Default is 20, useful for quick overviews. Set higher (e.g., 50-100) for comprehensive audits.',
+            'default' => 20
+          ],
+          'min_visits' => [
+            'type' => 'integer',
+            'description' => 'Minimum visit threshold. Only return posts with at least this many bot visits. Default 0 shows all posts. Use 1+ when order="least" to exclude completely unvisited posts.',
+            'default' => 0
+          ],
+          'bot_name' => [
+            'type' => 'string',
+            'description' => 'Optional: Filter by specific bot (e.g., "ClaudeBot") to see which posts that bot prefers. Omit to consider all bots.'
+          ],
+          'post_type' => [
+            'type' => 'string',
+            'description' => 'Optional: Filter by WordPress post type (e.g., "post", "page", "product"). Useful for analyzing specific content types. Omit to include all post types.'
           ],
           'days' => [
             'type' => 'integer',
-            'description' => 'Number of days to look back. Default is 30.',
+            'description' => 'Number of days to look back from today. Default 30 (last month). Use 7 for weekly trends, 90 for quarterly analysis, etc.',
             'default' => 30
           ]
-        ],
-        'required' => ['post_id']
+        ]
       ]
     ];
 
     $tools[] = [
-      'name' => 'mwseo_get_top_posts_by_bots',
-      'description' => 'Get the most visited posts by AI bots. Helps identify which content is most interesting to AI crawlers. Can filter by specific bot name or get overall top posts.',
+      'name' => 'mwseo_bot_profile',
+      'description' => 'Comprehensive deep-dive analysis for a specific AI bot. Returns headline statistics, top visited posts, daily visit cadence, and anomaly detection (spikes vs prior period). Use this to understand a bot\'s behavior patterns, crawl frequency, content preferences, and detect unusual activity.',
       'category' => 'SEO Engine',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
           'bot_name' => [
             'type' => 'string',
-            'description' => 'Optional: Filter by specific bot name (e.g., "GPTBot", "ClaudeBot", "Google-Extended"). Leave empty for all bots.'
+            'description' => 'Name of the bot to analyze (e.g., "GPTBot", "ClaudeBot", "Google-Extended"). Must match exactly. This is the primary identifier for the bot whose profile you want to see.'
           ],
-          'limit' => [
-            'type' => 'integer',
-            'description' => 'Maximum number of posts to return',
-            'default' => 20
+          'start_date' => [
+            'type' => 'string',
+            'description' => 'Analysis period start date in YYYY-MM-DD format. Defaults to 30 days ago. The tool automatically compares against an equal prior period for anomaly detection.'
           ],
-          'days' => [
+          'end_date' => [
+            'type' => 'string',
+            'description' => 'Analysis period end date in YYYY-MM-DD format. Defaults to today. Combined with start_date to define the analysis window.'
+          ]
+        ],
+        'required' => ['bot_name']
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_compare_bot_periods',
+      'description' => 'Compare bot traffic between two time periods to identify trends, growth, or decline. Returns percent changes, trend indicators (increasing/decreasing/stable), and highlights posts with the biggest traffic shifts. Useful for measuring impact of content changes, SEO improvements, or seasonal patterns in bot activity.',
+      'category' => 'SEO Engine',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'period1_start' => [
+            'type' => 'string',
+            'description' => 'Period 1 start date in YYYY-MM-DD format. Default is 60 days ago. This is your baseline/comparison period (e.g., "last month").'
+          ],
+          'period1_end' => [
+            'type' => 'string',
+            'description' => 'Period 1 end date in YYYY-MM-DD format. Default is 31 days ago. Should be before period2 for meaningful comparison.'
+          ],
+          'period2_start' => [
+            'type' => 'string',
+            'description' => 'Period 2 start date in YYYY-MM-DD format. Default is 30 days ago. This is your current/recent period (e.g., "this month").'
+          ],
+          'period2_end' => [
+            'type' => 'string',
+            'description' => 'Period 2 end date in YYYY-MM-DD format. Default is today. Marks the end of the period you\'re analyzing.'
+          ],
+          'bot_name' => [
+            'type' => 'string',
+            'description' => 'Optional: Filter comparison to a specific bot (e.g., "ClaudeBot"). Omit to compare all bot traffic across periods.'
+          ],
+          'post_id' => [
             'type' => 'integer',
-            'description' => 'Number of days to look back',
-            'default' => 30
+            'description' => 'Optional: Filter comparison to a specific post ID. Useful for tracking "did bot traffic to this post increase after I updated it?". Omit for site-wide comparison.'
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_bot_mix',
+      'description' => 'Analyze the distribution of bot traffic across different AI crawlers with percentage breakdowns. Also detects new bots that appeared during the period (weren\'t present in prior 30 days). Useful for understanding your bot audience composition, identifying dominant crawlers, and spotting emerging AI platforms indexing your content.',
+      'category' => 'SEO Engine',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'start_date' => [
+            'type' => 'string',
+            'description' => 'Analysis period start date in YYYY-MM-DD format. Defaults to 30 days ago. Defines the window for calculating distribution percentages.'
+          ],
+          'end_date' => [
+            'type' => 'string',
+            'description' => 'Analysis period end date in YYYY-MM-DD format. Defaults to today.'
+          ],
+          'post_type' => [
+            'type' => 'string',
+            'description' => 'Optional: Segment distribution by post type (e.g., "post", "page", "product"). Useful for questions like "Which bots prefer my product pages vs blog posts?". Omit for site-wide mix.'
           ]
         ]
       ]
@@ -1032,65 +1127,68 @@ class Meow_MWSEO_MCP {
             'message' => 'AI keywords updated successfully'
           ];
 
-        // Bot Analytics
-        case 'mwseo_get_bot_traffic':
-          $start_date = $args['start_date'] ?? null;
-          $end_date = $args['end_date'] ?? null;
+        // Bot Analytics - Advanced Tools
+        case 'mwseo_query_bot_traffic':
+          $query_args = array(
+            'start_date' => $args['start_date'] ?? null,
+            'end_date' => $args['end_date'] ?? null,
+            'post_id' => $args['post_id'] ?? null,
+            'bot_name' => $args['bot_name'] ?? null,
+            'group_by' => $args['group_by'] ?? null,
+            'metric' => $args['metric'] ?? 'visits'
+          );
 
-          $summary = $this->core->get_ai_agents_summary( $start_date, $end_date );
-          return [ 'success' => !empty( $summary ), 'data' => $summary ];
+          $result = $this->core->query_bot_traffic( $query_args );
+          return [ 'success' => true, 'data' => $result ];
 
-        case 'mwseo_get_bots_by_post':
-          $post_id = $args['post_id'];
-          $days = $args['days'] ?? 30;
+        case 'mwseo_rank_posts_for_bots':
+          $rank_args = array(
+            'order' => $args['order'] ?? 'most',
+            'limit' => $args['limit'] ?? 20,
+            'min_visits' => $args['min_visits'] ?? 0,
+            'bot_name' => $args['bot_name'] ?? null,
+            'post_type' => $args['post_type'] ?? null,
+            'days' => $args['days'] ?? 30
+          );
 
-          $bots = $this->core->get_ai_agents_by_post( $post_id, $days );
-          return [
-            'success' => true,
-            'data' => [
-              'post_id' => $post_id,
-              'bots' => $bots
-            ]
-          ];
+          $result = $this->core->rank_posts_for_bots( $rank_args );
+          return [ 'success' => true, 'data' => $result ];
 
-        case 'mwseo_get_top_posts_by_bots':
-          $bot_name = $args['bot_name'] ?? null;
-          $limit = $args['limit'] ?? 20;
-          $days = $args['days'] ?? 30;
-
-          // Calculate date range
-          $end_date = date( 'Y-m-d' );
-          $start_date = date( 'Y-m-d', strtotime( "-{$days} days" ) );
-
-          // Get bot details or summary
-          if ( $bot_name ) {
-            $result = $this->core->get_ai_agent_details( $bot_name, $start_date, $end_date );
-            $posts = $result['top_posts'] ?? [];
-          } else {
-            $summary = $this->core->get_ai_agents_summary( $start_date, $end_date );
-            // Aggregate top posts from all bots
-            $posts = [];
-            foreach ( $summary as $bot ) {
-              if ( isset( $bot['top_posts'] ) ) {
-                foreach ( $bot['top_posts'] as $post ) {
-                  $post_id = $post['post_id'];
-                  if ( !isset( $posts[$post_id] ) ) {
-                    $posts[$post_id] = $post;
-                    $posts[$post_id]['total_visits'] = $post['visits'];
-                  } else {
-                    $posts[$post_id]['total_visits'] += $post['visits'];
-                  }
-                }
-              }
-            }
-            // Sort by visits and limit
-            usort( $posts, function( $a, $b ) {
-              return $b['total_visits'] - $a['total_visits'];
-            });
+        case 'mwseo_bot_profile':
+          if ( empty( $args['bot_name'] ) ) {
+            return [ 'success' => false, 'error' => 'bot_name is required' ];
           }
 
-          $posts = array_slice( $posts, 0, $limit );
-          return [ 'success' => true, 'data' => $posts ];
+          $result = $this->core->get_bot_profile(
+            $args['bot_name'],
+            $args['start_date'] ?? null,
+            $args['end_date'] ?? null
+          );
+
+          return [ 'success' => true, 'data' => $result ];
+
+        case 'mwseo_compare_bot_periods':
+          $compare_args = array(
+            'period1_start' => $args['period1_start'] ?? null,
+            'period1_end' => $args['period1_end'] ?? null,
+            'period2_start' => $args['period2_start'] ?? null,
+            'period2_end' => $args['period2_end'] ?? null,
+            'bot_name' => $args['bot_name'] ?? null,
+            'post_id' => $args['post_id'] ?? null
+          );
+
+          $result = $this->core->compare_bot_periods( $compare_args );
+          return [ 'success' => true, 'data' => $result ];
+
+        case 'mwseo_bot_mix':
+          $mix_args = array(
+            'start_date' => $args['start_date'] ?? null,
+            'end_date' => $args['end_date'] ?? null,
+            'post_type' => $args['post_type'] ?? null
+          );
+
+          $result = $this->core->get_bot_mix( $mix_args );
+          return [ 'success' => true, 'data' => $result ];
 
         // Magic Fix / Issues
         case 'mwseo_get_issues':

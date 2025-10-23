@@ -529,7 +529,8 @@ class Meow_MWSEO_Modules_Analytics
 	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_top_posts( $args = array() )
 	{
-		global $wpdb;
+		// Check Display Source setting and route to appropriate provider
+		$analytics_method = $this->core->get_option( 'analytics_method', 'private' );
 
 		$defaults = array(
 			'start_date' => null,
@@ -539,79 +540,116 @@ class Meow_MWSEO_Modules_Analytics
 
 		$args = wp_parse_args( $args, $defaults );
 
-		$where_conditions = array( '1=1' );
-		$where_values = array();
+		switch ( $analytics_method ) {
+			case 'google':
+				return $this->core->get_google_analytics_top_posts( $args );
 
-		if ( $args['start_date'] ) {
-			$where_conditions[] = 'a.visit_date >= %s';
-			$where_values[] = $args['start_date'];
+			case 'plausible':
+				return $this->core->get_plausible_analytics_top_posts(
+					$args['start_date'],
+					$args['end_date'],
+					$args['limit']
+				);
+
+			case 'none':
+				return array();
+
+			case 'private':
+			default:
+				// Private Analytics (original implementation)
+				global $wpdb;
+
+				$where_conditions = array( '1=1' );
+				$where_values = array();
+
+				if ( $args['start_date'] ) {
+					$where_conditions[] = 'a.visit_date >= %s';
+					$where_values[] = $args['start_date'];
+				}
+
+				if ( $args['end_date'] ) {
+					$where_conditions[] = 'a.visit_date <= %s';
+					$where_values[] = $args['end_date'] . ' 23:59:59';
+				}
+
+				$where_clause = implode( ' AND ', $where_conditions );
+
+				$sql = "SELECT
+					a.post_id,
+					p.post_title,
+					p.post_type,
+					p.guid as post_url,
+					COUNT(*) as visits,
+					COUNT(DISTINCT a.user_ip) as unique_visitors
+					FROM $this->table_name a
+					LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID
+					WHERE $where_clause
+					GROUP BY a.post_id
+					ORDER BY visits DESC
+					LIMIT %d";
+
+				$where_values[] = $args['limit'];
+
+				$query = $wpdb->prepare( $sql, ...$where_values );
+				$res = $wpdb->get_results( $query, ARRAY_A );
+
+				return $res;
 		}
-
-		if ( $args['end_date'] ) {
-			$where_conditions[] = 'a.visit_date <= %s';
-			$where_values[] = $args['end_date'] . ' 23:59:59';
-		}
-
-		$where_clause = implode( ' AND ', $where_conditions );
-
-		$sql = "SELECT 
-			a.post_id,
-			p.post_title,
-			p.post_type,
-			p.guid as post_url,
-			COUNT(*) as visits,
-			COUNT(DISTINCT a.user_ip) as unique_visitors
-			FROM $this->table_name a
-			LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID
-			WHERE $where_clause 
-			GROUP BY a.post_id 
-			ORDER BY visits DESC 
-			LIMIT %d";
-
-		$where_values[] = $args['limit'];
-
-		$query = $wpdb->prepare( $sql, ...$where_values );
-		$res = $wpdb->get_results( $query, ARRAY_A );
-
-		return $res;
 	}
 
 	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_analytics_summary( $start_date = null, $end_date = null )
 	{
-		global $wpdb;
+		// Check Display Source setting and route to appropriate provider
+		$analytics_method = $this->core->get_option( 'analytics_method', 'private' );
 
-		$where_conditions = array( '1=1' );
-		$where_values = array();
+		switch ( $analytics_method ) {
+			case 'google':
+				return $this->core->get_google_analytics_summary( $start_date, $end_date );
 
-		if ( $start_date ) {
-			$where_conditions[] = 'visit_date >= %s';
-			$where_values[] = $start_date;
+			case 'plausible':
+				return $this->core->get_plausible_analytics_summary( $start_date, $end_date );
+
+			case 'none':
+				return array();
+
+			case 'private':
+			default:
+				// Private Analytics (original implementation)
+				global $wpdb;
+
+				$where_conditions = array( '1=1' );
+				$where_values = array();
+
+				if ( $start_date ) {
+					$where_conditions[] = 'visit_date >= %s';
+					$where_values[] = $start_date;
+				}
+
+				if ( $end_date ) {
+					$where_conditions[] = 'visit_date <= %s';
+					$where_values[] = $end_date . ' 23:59:59';
+				}
+
+				$where_clause = implode( ' AND ', $where_conditions );
+
+				$sql = "SELECT
+					COUNT(*) as total_visits,
+					COUNT(DISTINCT user_ip) as unique_visitors,
+					COUNT(DISTINCT post_id) as unique_posts,
+					SUM(is_logged_in) as logged_in_visits,
+					AVG(CASE WHEN is_logged_in = 0 THEN 1 ELSE 0 END) * 100 as bounce_rate
+					FROM $this->table_name
+					WHERE $where_clause";
+
+				if ( !empty( $where_values ) ) {
+					$query = $wpdb->prepare( $sql, ...$where_values );
+				} else {
+					$query = $sql;
+				}
+
+				return $wpdb->get_row( $query, ARRAY_A );
 		}
-
-		if ( $end_date ) {
-			$where_conditions[] = 'visit_date <= %s';
-			$where_values[] = $end_date . ' 23:59:59';
-		}
-
-		$where_clause = implode( ' AND ', $where_conditions );
-
-		$sql = "SELECT 
-			COUNT(*) as total_visits,
-			COUNT(DISTINCT user_ip) as unique_visitors,
-			COUNT(DISTINCT post_id) as unique_posts,
-			SUM(is_logged_in) as logged_in_visits,
-			AVG(CASE WHEN is_logged_in = 0 THEN 1 ELSE 0 END) * 100 as bounce_rate
-			FROM $this->table_name 
-			WHERE $where_clause";
-
-		if ( !empty( $where_values ) ) {
-			$query = $wpdb->prepare( $sql, ...$where_values );
-		} else {
-			$query = $sql;
-		}
-
-		return $wpdb->get_row( $query, ARRAY_A );
 	}
 
 	public function get_ai_agents_summary( $start_date = null, $end_date = null )
@@ -753,6 +791,578 @@ class Meow_MWSEO_Modules_Analytics
 		return array(
 			'grouped' => $grouped,
 			'bots' => $results
+		);
+	}
+
+	/**
+	 * Query bot traffic with flexible filtering and grouping
+	 *
+	 * @param array $args {
+	 *     @type string $start_date    Start date in Y-m-d format
+	 *     @type string $end_date      End date in Y-m-d format
+	 *     @type int    $post_id       Optional post ID to filter
+	 *     @type string $bot_name      Optional bot name to filter
+	 *     @type string $group_by      Grouping: 'hour', 'day', 'week', 'month', or null for no grouping
+	 *     @type string $metric        Metric: 'visits' or 'unique_posts'
+	 * }
+	 * @return array Both aggregates and grouped time-series data
+	 */
+	public function query_bot_traffic( $args = array() ) {
+		global $wpdb;
+
+		$defaults = array(
+			'start_date' => date( 'Y-m-d', strtotime( '-30 days' ) ),
+			'end_date' => date( 'Y-m-d' ),
+			'post_id' => null,
+			'bot_name' => null,
+			'group_by' => null,
+			'metric' => 'visits'
+		);
+
+		$args = wp_parse_args( $args, $defaults );
+
+		// Build WHERE clause
+		$where_conditions = array( '1=1' );
+		$where_values = array();
+
+		if ( $args['start_date'] ) {
+			$where_conditions[] = 'visit_date >= %s';
+			$where_values[] = $args['start_date'] . ' 00:00:00';
+		}
+
+		if ( $args['end_date'] ) {
+			$where_conditions[] = 'visit_date <= %s';
+			$where_values[] = $args['end_date'] . ' 23:59:59';
+		}
+
+		if ( $args['post_id'] ) {
+			$where_conditions[] = 'post_id = %d';
+			$where_values[] = $args['post_id'];
+		}
+
+		if ( $args['bot_name'] ) {
+			$where_conditions[] = 'bot_name = %s';
+			$where_values[] = $args['bot_name'];
+		}
+
+		$where_clause = implode( ' AND ', $where_conditions );
+
+		// Get aggregates
+		$aggregate_sql = "SELECT
+			COUNT(*) as total_visits,
+			COUNT(DISTINCT post_id) as unique_posts,
+			COUNT(DISTINCT bot_name) as unique_bots
+			FROM $this->ai_agents_table
+			WHERE $where_clause";
+
+		$aggregate_query = !empty( $where_values ) ? $wpdb->prepare( $aggregate_sql, ...$where_values ) : $aggregate_sql;
+		$aggregates = $wpdb->get_row( $aggregate_query, ARRAY_A );
+
+		// Get time-series data if grouping is specified
+		$time_series = array();
+		if ( $args['group_by'] ) {
+			$date_format = '';
+			switch ( $args['group_by'] ) {
+				case 'hour':
+					$date_format = '%Y-%m-%d %H:00:00';
+					break;
+				case 'day':
+					$date_format = '%Y-%m-%d';
+					break;
+				case 'week':
+					$date_format = '%Y-%u'; // Year-Week
+					break;
+				case 'month':
+					$date_format = '%Y-%m';
+					break;
+				default:
+					$date_format = '%Y-%m-%d';
+			}
+
+			$metric_select = 'COUNT(*) as value';
+			if ( $args['metric'] === 'unique_posts' ) {
+				$metric_select = 'COUNT(DISTINCT post_id) as value';
+			}
+
+			$timeseries_sql = "SELECT
+				DATE_FORMAT(visit_date, '$date_format') as period,
+				$metric_select
+				FROM $this->ai_agents_table
+				WHERE $where_clause
+				GROUP BY period
+				ORDER BY period ASC";
+
+			$timeseries_query = !empty( $where_values ) ? $wpdb->prepare( $timeseries_sql, ...$where_values ) : $timeseries_sql;
+			$time_series = $wpdb->get_results( $timeseries_query, ARRAY_A );
+		}
+
+		return array(
+			'aggregates' => $aggregates,
+			'time_series' => $time_series,
+			'filters' => array(
+				'start_date' => $args['start_date'],
+				'end_date' => $args['end_date'],
+				'post_id' => $args['post_id'],
+				'bot_name' => $args['bot_name'],
+				'group_by' => $args['group_by']
+			)
+		);
+	}
+
+	/**
+	 * Rank posts by bot visits (most or least visited)
+	 *
+	 * @param array $args {
+	 *     @type string $order         'most' or 'least'
+	 *     @type int    $limit         Number of posts to return
+	 *     @type int    $min_visits    Minimum visit threshold
+	 *     @type string $bot_name      Optional bot name filter
+	 *     @type string $post_type     Optional post type filter
+	 *     @type int    $days          Number of days to look back
+	 * }
+	 * @return array Ranked posts with visit counts
+	 */
+	public function rank_posts_for_bots( $args = array() ) {
+		global $wpdb;
+
+		$defaults = array(
+			'order' => 'most',
+			'limit' => 20,
+			'min_visits' => 0,
+			'bot_name' => null,
+			'post_type' => null,
+			'days' => 30
+		);
+
+		$args = wp_parse_args( $args, $defaults );
+
+		// Calculate date range
+		$start_date = date( 'Y-m-d', strtotime( "-{$args['days']} days" ) );
+		$end_date = date( 'Y-m-d' );
+
+		// Build WHERE clause
+		$where_conditions = array(
+			'a.visit_date >= %s',
+			'a.visit_date <= %s',
+			'p.post_status = %s'
+		);
+		$where_values = array( $start_date, $end_date . ' 23:59:59', 'publish' );
+
+		if ( $args['bot_name'] ) {
+			$where_conditions[] = 'a.bot_name = %s';
+			$where_values[] = $args['bot_name'];
+		}
+
+		if ( $args['post_type'] ) {
+			$where_conditions[] = 'p.post_type = %s';
+			$where_values[] = $args['post_type'];
+		}
+
+		$where_clause = implode( ' AND ', $where_conditions );
+
+		// HAVING clause for min_visits
+		$having_clause = '';
+		if ( $args['min_visits'] > 0 ) {
+			$having_clause = 'HAVING visits >= ' . intval( $args['min_visits'] );
+		}
+
+		// ORDER BY based on most/least
+		$order_direction = ( $args['order'] === 'least' ) ? 'ASC' : 'DESC';
+
+		$sql = "SELECT
+			a.post_id,
+			p.post_title,
+			p.post_type,
+			COUNT(*) as visits,
+			COUNT(DISTINCT a.bot_name) as unique_bots,
+			MAX(a.visit_date) as last_visit,
+			GROUP_CONCAT(DISTINCT a.bot_name ORDER BY a.bot_name SEPARATOR ', ') as bots
+			FROM $this->ai_agents_table a
+			LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID
+			WHERE $where_clause
+			GROUP BY a.post_id
+			$having_clause
+			ORDER BY visits $order_direction
+			LIMIT %d";
+
+		$where_values[] = $args['limit'];
+		$query = $wpdb->prepare( $sql, ...$where_values );
+		return $wpdb->get_results( $query, ARRAY_A );
+	}
+
+	/**
+	 * Get comprehensive profile for a specific bot
+	 *
+	 * @param string $bot_name Bot name to analyze
+	 * @param string $start_date Start date in Y-m-d format
+	 * @param string $end_date End date in Y-m-d format
+	 * @return array Bot statistics with anomaly detection
+	 */
+	public function get_bot_profile( $bot_name, $start_date = null, $end_date = null ) {
+		global $wpdb;
+
+		if ( !$start_date ) {
+			$start_date = date( 'Y-m-d', strtotime( '-30 days' ) );
+		}
+		if ( !$end_date ) {
+			$end_date = date( 'Y-m-d' );
+		}
+
+		// Calculate prior period for comparison - use DateTime for accurate day counting
+		$start_dt = new DateTime( $start_date );
+		$end_dt = new DateTime( $end_date );
+		$period_days = max( 1, $start_dt->diff( $end_dt )->days + 1 ); // +1 to include both start and end day
+		$prior_start = date( 'Y-m-d', strtotime( $start_date . " -{$period_days} days" ) );
+		$prior_end = date( 'Y-m-d', strtotime( $start_date . ' -1 day' ) );
+
+		// Current period stats
+		$current_sql = "SELECT
+			COUNT(*) as total_visits,
+			COUNT(DISTINCT post_id) as unique_posts,
+			MIN(visit_date) as first_visit,
+			MAX(visit_date) as last_visit
+			FROM $this->ai_agents_table
+			WHERE bot_name = %s
+			AND visit_date >= %s
+			AND visit_date <= %s";
+
+		$current_stats = $wpdb->get_row(
+			$wpdb->prepare( $current_sql, $bot_name, $start_date . ' 00:00:00', $end_date . ' 23:59:59' ),
+			ARRAY_A
+		);
+
+		// Prior period stats for anomaly detection
+		$prior_stats = $wpdb->get_row(
+			$wpdb->prepare( $current_sql, $bot_name, $prior_start . ' 00:00:00', $prior_end . ' 23:59:59' ),
+			ARRAY_A
+		);
+
+		// Calculate anomaly
+		$anomaly = array(
+			'has_spike' => false,
+			'percent_change' => 0,
+			'trend' => 'stable'
+		);
+
+		$current_visits = intval( $current_stats['total_visits'] );
+		$prior_visits = $prior_stats ? intval( $prior_stats['total_visits'] ) : 0;
+
+		if ( $prior_visits > 0 ) {
+			// Normal case: calculate percent change
+			$percent_change = ( ( $current_visits - $prior_visits ) / $prior_visits ) * 100;
+			$anomaly['percent_change'] = round( $percent_change, 2 );
+			$anomaly['has_spike'] = abs( $percent_change ) > 50;
+			$anomaly['trend'] = $percent_change > 10 ? 'increasing' : ( $percent_change < -10 ? 'decreasing' : 'stable' );
+		} elseif ( $current_visits > 0 ) {
+			// Bot just appeared - prior period had zero visits but current has traffic
+			$anomaly['percent_change'] = 100;
+			$anomaly['has_spike'] = true;
+			$anomaly['trend'] = 'increasing';
+		}
+
+		// Top posts
+		$top_posts_sql = "SELECT
+			a.post_id,
+			p.post_title,
+			p.post_type,
+			COUNT(*) as visits,
+			MAX(a.visit_date) as last_visit
+			FROM $this->ai_agents_table a
+			LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID
+			WHERE a.bot_name = %s
+			AND a.visit_date >= %s
+			AND a.visit_date <= %s
+			GROUP BY a.post_id
+			ORDER BY visits DESC
+			LIMIT 10";
+
+		$top_posts = $wpdb->get_results(
+			$wpdb->prepare( $top_posts_sql, $bot_name, $start_date . ' 00:00:00', $end_date . ' 23:59:59' ),
+			ARRAY_A
+		);
+
+		// Visit cadence (daily breakdown)
+		$cadence_sql = "SELECT
+			DATE(visit_date) as date,
+			COUNT(*) as visits
+			FROM $this->ai_agents_table
+			WHERE bot_name = %s
+			AND visit_date >= %s
+			AND visit_date <= %s
+			GROUP BY DATE(visit_date)
+			ORDER BY date ASC";
+
+		$cadence = $wpdb->get_results(
+			$wpdb->prepare( $cadence_sql, $bot_name, $start_date . ' 00:00:00', $end_date . ' 23:59:59' ),
+			ARRAY_A
+		);
+
+		// Calculate average visits per day
+		$avg_visits_per_day = 0;
+		if ( $period_days > 0 ) {
+			$avg_visits_per_day = round( $current_stats['total_visits'] / $period_days, 2 );
+		}
+
+		return array(
+			'bot_name' => $bot_name,
+			'period' => array(
+				'start_date' => $start_date,
+				'end_date' => $end_date
+			),
+			'stats' => array(
+				'total_visits' => intval( $current_stats['total_visits'] ),
+				'unique_posts' => intval( $current_stats['unique_posts'] ),
+				'avg_visits_per_day' => $avg_visits_per_day,
+				'first_visit' => $current_stats['first_visit'],
+				'last_visit' => $current_stats['last_visit']
+			),
+			'anomaly' => $anomaly,
+			'top_posts' => $top_posts,
+			'cadence' => $cadence
+		);
+	}
+
+	/**
+	 * Compare bot traffic between two periods
+	 *
+	 * @param array $args {
+	 *     @type string $period1_start  Period 1 start date
+	 *     @type string $period1_end    Period 1 end date
+	 *     @type string $period2_start  Period 2 start date
+	 *     @type string $period2_end    Period 2 end date
+	 *     @type string $bot_name       Optional bot filter
+	 *     @type int    $post_id        Optional post filter
+	 * }
+	 * @return array Comparison metrics with deltas and trends
+	 */
+	public function compare_bot_periods( $args = array() ) {
+		global $wpdb;
+
+		$defaults = array(
+			'period1_start' => date( 'Y-m-d', strtotime( '-60 days' ) ),
+			'period1_end' => date( 'Y-m-d', strtotime( '-31 days' ) ),
+			'period2_start' => date( 'Y-m-d', strtotime( '-30 days' ) ),
+			'period2_end' => date( 'Y-m-d' ),
+			'bot_name' => null,
+			'post_id' => null
+		);
+
+		$args = wp_parse_args( $args, $defaults );
+
+		// Build base WHERE clause for both periods
+		$where_base = array();
+		$where_values_base = array();
+
+		if ( $args['bot_name'] ) {
+			$where_base[] = 'bot_name = %s';
+			$where_values_base[] = $args['bot_name'];
+		}
+
+		if ( $args['post_id'] ) {
+			$where_base[] = 'post_id = %d';
+			$where_values_base[] = $args['post_id'];
+		}
+
+		$where_base_clause = !empty( $where_base ) ? 'AND ' . implode( ' AND ', $where_base ) : '';
+
+		// Query for both periods
+		$compare_sql = "SELECT
+			COUNT(*) as total_visits,
+			COUNT(DISTINCT post_id) as unique_posts,
+			COUNT(DISTINCT bot_name) as unique_bots
+			FROM $this->ai_agents_table
+			WHERE visit_date >= %s
+			AND visit_date <= %s
+			$where_base_clause";
+
+		// Period 1
+		$period1_values = array_merge(
+			array( $args['period1_start'] . ' 00:00:00', $args['period1_end'] . ' 23:59:59' ),
+			$where_values_base
+		);
+		$period1_stats = $wpdb->get_row( $wpdb->prepare( $compare_sql, ...$period1_values ), ARRAY_A );
+
+		// Period 2
+		$period2_values = array_merge(
+			array( $args['period2_start'] . ' 00:00:00', $args['period2_end'] . ' 23:59:59' ),
+			$where_values_base
+		);
+		$period2_stats = $wpdb->get_row( $wpdb->prepare( $compare_sql, ...$period2_values ), ARRAY_A );
+
+		// Calculate deltas
+		$deltas = array();
+		foreach ( array( 'total_visits', 'unique_posts', 'unique_bots' ) as $metric ) {
+			$p1_value = intval( $period1_stats[$metric] );
+			$p2_value = intval( $period2_stats[$metric] );
+			$delta = $p2_value - $p1_value;
+
+			// Handle zero baseline case properly
+			if ( $p1_value > 0 ) {
+				$percent_change = round( ( $delta / $p1_value ) * 100, 2 );
+			} elseif ( $p2_value > 0 ) {
+				// Growth from zero - treat as 100% increase
+				$percent_change = 100;
+			} else {
+				// Both periods are zero
+				$percent_change = 0;
+			}
+
+			$deltas[$metric] = array(
+				'period1' => $p1_value,
+				'period2' => $p2_value,
+				'delta' => $delta,
+				'percent_change' => $percent_change,
+				'trend' => $delta > 0 ? 'increasing' : ( $delta < 0 ? 'decreasing' : 'stable' )
+			);
+		}
+
+		// Find biggest movers (posts with largest change)
+		$movers_sql = "SELECT
+			p.ID as post_id,
+			p.post_title,
+			p1.visits as period1_visits,
+			p2.visits as period2_visits,
+			(p2.visits - p1.visits) as delta
+			FROM {$wpdb->posts} p
+			LEFT JOIN (
+				SELECT post_id, COUNT(*) as visits
+				FROM $this->ai_agents_table
+				WHERE visit_date >= %s AND visit_date <= %s $where_base_clause
+				GROUP BY post_id
+			) p1 ON p.ID = p1.post_id
+			LEFT JOIN (
+				SELECT post_id, COUNT(*) as visits
+				FROM $this->ai_agents_table
+				WHERE visit_date >= %s AND visit_date <= %s $where_base_clause
+				GROUP BY post_id
+			) p2 ON p.ID = p2.post_id
+			WHERE p1.visits IS NOT NULL OR p2.visits IS NOT NULL
+			ORDER BY ABS(p2.visits - p1.visits) DESC
+			LIMIT 10";
+
+		$movers_values = array_merge(
+			array( $args['period1_start'] . ' 00:00:00', $args['period1_end'] . ' 23:59:59' ),
+			$where_values_base,
+			array( $args['period2_start'] . ' 00:00:00', $args['period2_end'] . ' 23:59:59' ),
+			$where_values_base
+		);
+
+		$biggest_movers = $wpdb->get_results( $wpdb->prepare( $movers_sql, ...$movers_values ), ARRAY_A );
+
+		return array(
+			'period1' => array(
+				'start_date' => $args['period1_start'],
+				'end_date' => $args['period1_end']
+			),
+			'period2' => array(
+				'start_date' => $args['period2_start'],
+				'end_date' => $args['period2_end']
+			),
+			'deltas' => $deltas,
+			'biggest_movers' => $biggest_movers
+		);
+	}
+
+	/**
+	 * Get bot traffic distribution and detect new bots
+	 *
+	 * @param array $args {
+	 *     @type string $start_date  Start date
+	 *     @type string $end_date    End date
+	 *     @type string $post_type   Optional post type filter
+	 * }
+	 * @return array Distribution percentages and new bot detection
+	 */
+	public function get_bot_mix( $args = array() ) {
+		global $wpdb;
+
+		$defaults = array(
+			'start_date' => date( 'Y-m-d', strtotime( '-30 days' ) ),
+			'end_date' => date( 'Y-m-d' ),
+			'post_type' => null
+		);
+
+		$args = wp_parse_args( $args, $defaults );
+
+		// Build WHERE clause
+		$where_conditions = array(
+			'a.visit_date >= %s',
+			'a.visit_date <= %s'
+		);
+		$where_values = array( $args['start_date'] . ' 00:00:00', $args['end_date'] . ' 23:59:59' );
+
+		$join_clause = '';
+		if ( $args['post_type'] ) {
+			$join_clause = "LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID";
+			$where_conditions[] = 'p.post_type = %s';
+			$where_values[] = $args['post_type'];
+		}
+
+		$where_clause = implode( ' AND ', $where_conditions );
+
+		// Get distribution
+		$distribution_sql = "SELECT
+			bot_name,
+			COUNT(*) as visits,
+			COUNT(DISTINCT post_id) as unique_posts
+			FROM $this->ai_agents_table a
+			$join_clause
+			WHERE $where_clause
+			GROUP BY bot_name
+			ORDER BY visits DESC";
+
+		$distribution = $wpdb->get_results( $wpdb->prepare( $distribution_sql, ...$where_values ), ARRAY_A );
+
+		// Calculate percentages
+		$total_visits = array_sum( array_column( $distribution, 'visits' ) );
+		foreach ( $distribution as &$bot ) {
+			$bot['percentage'] = $total_visits > 0 ? round( ( $bot['visits'] / $total_visits ) * 100, 2 ) : 0;
+		}
+
+		// Detect new bots (bots that appeared in current period but not before)
+		// Apply the same post_type filter as the distribution query
+		$prior_start = date( 'Y-m-d', strtotime( $args['start_date'] . ' -30 days' ) );
+		$prior_end = date( 'Y-m-d', strtotime( $args['start_date'] . ' -1 day' ) );
+
+		// Build new_bots query with same filters as distribution
+		$new_bots_where_current = "a.visit_date >= %s AND a.visit_date <= %s";
+		$new_bots_where_prior = "a.visit_date >= %s AND a.visit_date <= %s";
+		$new_bots_values = array(
+			$args['start_date'] . ' 00:00:00',
+			$args['end_date'] . ' 23:59:59',
+			$prior_start . ' 00:00:00',
+			$prior_end . ' 23:59:59'
+		);
+
+		// Add post_type filter if specified
+		if ( $args['post_type'] ) {
+			$new_bots_where_current .= " AND p.post_type = %s";
+			$new_bots_where_prior .= " AND p.post_type = %s";
+			$new_bots_values[] = $args['post_type'];
+			$new_bots_values[] = $args['post_type'];
+		}
+
+		$new_bots_sql = "SELECT DISTINCT a.bot_name
+			FROM $this->ai_agents_table a
+			$join_clause
+			WHERE $new_bots_where_current
+			AND a.bot_name NOT IN (
+				SELECT DISTINCT a.bot_name
+				FROM $this->ai_agents_table a
+				$join_clause
+				WHERE $new_bots_where_prior
+			)";
+
+		$new_bots = $wpdb->get_col( $wpdb->prepare( $new_bots_sql, ...$new_bots_values ) );
+
+		return array(
+			'period' => array(
+				'start_date' => $args['start_date'],
+				'end_date' => $args['end_date']
+			),
+			'total_visits' => $total_visits,
+			'distribution' => $distribution,
+			'new_bots' => $new_bots
 		);
 	}
 }

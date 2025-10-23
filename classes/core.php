@@ -1694,6 +1694,46 @@ class Meow_MWSEO_Core
 		return $this->analytics_module->get_ai_agents_by_post( $post_id, $days );
 	}
 
+	function query_bot_traffic( $args = array() ) {
+		if ( !isset( $this->analytics_module ) ) {
+			return array();
+		}
+
+		return $this->analytics_module->query_bot_traffic( $args );
+	}
+
+	function rank_posts_for_bots( $args = array() ) {
+		if ( !isset( $this->analytics_module ) ) {
+			return array();
+		}
+
+		return $this->analytics_module->rank_posts_for_bots( $args );
+	}
+
+	function get_bot_profile( $bot_name, $start_date = null, $end_date = null ) {
+		if ( !isset( $this->analytics_module ) ) {
+			return array();
+		}
+
+		return $this->analytics_module->get_bot_profile( $bot_name, $start_date, $end_date );
+	}
+
+	function compare_bot_periods( $args = array() ) {
+		if ( !isset( $this->analytics_module ) ) {
+			return array();
+		}
+
+		return $this->analytics_module->compare_bot_periods( $args );
+	}
+
+	function get_bot_mix( $args = array() ) {
+		if ( !isset( $this->analytics_module ) ) {
+			return array();
+		}
+
+		return $this->analytics_module->get_bot_mix( $args );
+	}
+
 	#endregion
 
 	#region Google Analytics
