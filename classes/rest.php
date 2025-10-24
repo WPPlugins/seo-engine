@@ -531,6 +531,11 @@ class Meow_MWSEO_Rest
 	function rest_posts($request) {
 		$post_type = $this->core->get_option('default_post_type', 'post');
 
+		// When 'any' is selected, use only the enabled post types from settings
+		if ( $post_type === 'any' ) {
+			$post_type = $this->core->get_option( 'select_post_types', ['post', 'page'] );
+		}
+
 		$params = $request->get_json_params();
 
 		$sort = $params['sort'];
@@ -716,7 +721,12 @@ class Meow_MWSEO_Rest
 	function rest_get_all_ids() {
 		$post_type = $this->core->get_option( 'default_post_type', 'post' );
 		$language  = $this->core->get_option( 'default_language', 'all' );
-	
+
+		// When 'any' is selected, use only the enabled post types from settings
+		if ( $post_type === 'any' ) {
+			$post_type = $this->core->get_option( 'select_post_types', ['post', 'page'] );
+		}
+
 		$args = [
 			'post_type' => $post_type,
 			'posts_per_page' => -1, // Get all posts

@@ -4,7 +4,7 @@ Tags: seo, ai, analytics, google, optimization
 Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 6.8
-Stable tag: 0.5.0
+Stable tag: 0.5.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@ Modern, AI-powered SEO for WordPress. No bloat, just results.
 
 Stop fighting bloated SEO plugins that promise everything while turning your WordPress into a slower experience! 😘
 
-SEO Engine focuses on what actually matters: **Content Quality** and **Technical Excellence**. It implements AI in its free version and provides full MCP support.
+SEO Engine focuses on what actually matters: **Content Quality** and **Technical Excellence**. It implements AI in its free version and provides full MCP support. Explore [our official site](https://meowapps.com/seo-engine) and check out [the docs](https://seo.thehiddendocs.com/) to get started.
 
 == Core Modules ==
 
@@ -190,7 +190,7 @@ SEO Engine works with Polylang, including post filtering and automatic AI langua
 
 == Changelog ==
 
-= 0.5.0 (2025/10/23) =
+= 0.5.1 (2025/10/24) =
 * 🥳 This is the biggest update in SEO Engine’s history! A complete redesign from the ground up! Every part of the plugin has been improved: UI, performance, intelligence, analytics, and the overall experience.
 * Add: Magic Fix 2.0 with smarter ALT-text generation, internal-link suggestions, and a new “Find All Solutions” button.
 * Fix: Grammar & typo fixer rebuilt with HTML-aware context matching and full-content caching.

@@ -435,6 +435,11 @@ class Meow_MWSEO_Core
 		$default_post_type = $this->get_option( 'default_post_type', 'post' );
 		$post_type = $show_any_post_type ? 'any' : $default_post_type;
 
+		// When 'any' is selected, use only the enabled post types from settings
+		if ( $post_type === 'any' ) {
+			$post_type = $this->get_option( 'select_post_types', ['post', 'page'] );
+		}
+
 		// PERFORMANCE FIX: Allow limiting posts for very large sites
 		// Default to 10000 max to prevent memory issues
 		$max_posts = apply_filters( 'seo_engine_max_chart_posts', 10000 );
@@ -975,7 +980,7 @@ class Meow_MWSEO_Core
 			'posts_sort' => array( 'accessor' => 'score', 'by' => 'asc' ),
 			'posts_filter' => 'all',
 			'post_types' => $this->make_post_type_list( $this->get_post_types() ),
-			'select_post_types' => ['post'],
+			'select_post_types' => ['post', 'page'],
 			'readability_treshold' => 50,
 			'language' => $this->get_language_name( get_locale() ) ?? 'English',
 			'analyze_on_update' => 'none',
