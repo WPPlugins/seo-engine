@@ -91,13 +91,9 @@ class Meow_MWSEO_Score {
 		if ( $analysis_type === 'full' && $this->ai_enabled ) {
 			$analysis['ai'] = $this->analyze_ai( $post, $analysis );
 		} else if ( $analysis_type === 'baseline' ) {
-			// For baseline, preserve existing AI data or use empty defaults
-			$existing_data = get_post_meta( $post->ID, '_mwseo_analysis', true );
-			if ( $existing_data && isset( $existing_data['ai'] ) ) {
-				$analysis['ai'] = $existing_data['ai'];
-			} else {
-				$analysis['ai'] = $this->get_default_ai_data();
-			}
+			// For baseline (tech-step), always use default AI data - don't preserve old AI scores
+			// This ensures AI steps will properly trigger penalty animations when they run
+			$analysis['ai'] = $this->get_default_ai_data();
 		} else {
 			if ( $analysis_type === 'full' ) {
 				$analysis['ai'] = $this->get_default_ai_data();
@@ -128,6 +124,7 @@ class Meow_MWSEO_Score {
 			'ai' => $analysis['ai'],
 			'flags' => $flags,
 			'penalties' => $this->calculate_applied_penalties( $tests ),
+			'max_penalties' => $this->defaults['penalties'], // Max penalty for each test
 			'word_count' => $analysis['word_count'],
 			'title_length' => $analysis['title_length'],
 			'excerpt_length' => $analysis['excerpt_length'],
@@ -168,6 +165,14 @@ class Meow_MWSEO_Score {
 		$title = !empty( $seo_title ) ? $seo_title : $post->post_title;
 		$excerpt = get_post_meta( $post->ID, '_mwseo_excerpt', true ) ?: $post->post_excerpt;
 
+		// Calculate full page title length (as it appears in search results)
+		if ( !empty( $seo_title ) ) {
+			$full_page_title = $seo_title;
+		} else {
+			$site_name = trim( get_bloginfo( 'name' ) );
+			$full_page_title = $post->post_title . " | " . $site_name;
+		}
+
 		$analysis = [
 			'title' => $post->post_title,
 			'slug' => $post->post_name,
@@ -175,7 +180,7 @@ class Meow_MWSEO_Score {
 			'content' => $check_live_content ? $this->core->get_live_content( $post ) : wp_strip_all_tags( $post->post_content ),
 			'content_html' => $check_live_content ? $this->core->get_live_content( $post, false ) : $post->post_content,
 			'word_count' => 0,
-			'title_length' => mb_strlen( $title ),
+			'title_length' => mb_strlen( $full_page_title ),
 			'excerpt_length' => mb_strlen( $excerpt ),
 			'images' => [],
 			'links' => ['internal' => [], 'external' => []],
@@ -420,6 +425,13 @@ class Meow_MWSEO_Score {
 		if ( empty( $text ) ) {
 			return '';
 		}
+
+		if ( is_array( $text ) ) {
+			$text = implode( ' ', $text );
+		}
+
+		// Ensure $text is a string before processing
+		$text = (string) $text;
 
 		// Remove markdown headers (###, ##, #)
 		$text = preg_replace( '/^#{1,6}\s+/m', '', $text );
@@ -731,7 +743,7 @@ class Meow_MWSEO_Score {
 
 			$prompt = "Topic coverage for '{$title}'. Score 0-100. If < 80, list 2 missing topics max. Very brief.\n\nContent:\n{$content_sample}\n\nJSON: {\"score\": X, \"feedback\": \"...\"}";
 
-			$response = $mwai->simpleTextQuery( $prompt );
+			$response = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo' ] );
 			$response = trim( $response );
 
 			// Remove markdown code blocks if present
@@ -778,12 +790,15 @@ class Meow_MWSEO_Score {
 	private function score_tests( $post, $analysis ) {
 		$tests = [];
 
+		// Run content_depth first (needed by intent_fit to avoid redundancy)
+		$tests['content_depth'] = $this->test_content_depth( $post, $analysis );
+
 		// CONTENT QUALITY TESTS
 		$tests['excerpt_exists'] = $this->test_excerpt_exists( $analysis );
 		$tests['excerpt_length'] = $this->test_excerpt_length( $analysis );
 		$tests['alt_coverage'] = $this->test_alt_coverage( $analysis );
 		$tests['semantic_alignment'] = $this->test_semantic_alignment( $analysis );
-		$tests['intent_fit'] = $this->test_intent_fit( $analysis );
+		$tests['intent_fit'] = $this->test_intent_fit( $analysis, $tests['content_depth'] );
 		$tests['author_visible'] = $this->test_author_visible( $post );
 		$tests['grammar_typos'] = $this->test_grammar_typos( $analysis );
 		$tests['authenticity_originality'] = $this->test_authenticity_originality( $analysis );
@@ -801,7 +816,7 @@ class Meow_MWSEO_Score {
 		$tests['not_orphaned'] = $this->test_not_orphaned( $post, $analysis );
 		$tests['featured_image'] = $this->test_featured_image( $post );
 		$tests['schema_integrity'] = $this->test_schema_integrity( $post, $analysis );
-		$tests['content_depth'] = $this->test_content_depth( $post, $analysis );
+		// content_depth already calculated above
 		$tests['structure_quality'] = $this->test_structure_quality( $analysis );
 		$tests['meta_robots_tag'] = $this->test_meta_robots_tag( $post );
 
@@ -872,7 +887,7 @@ class Meow_MWSEO_Score {
 	}
 
 	private function test_excerpt_length( $analysis ) {
-		if ( empty( $analysis['excerpt'] ) ) return 0;
+		if ( empty( $analysis['excerpt'] ) ) return 'NA'; // Can't check length if excerpt doesn't exist
 
 		$len = mb_strlen( $analysis['excerpt'] );
 
@@ -921,8 +936,14 @@ class Meow_MWSEO_Score {
 		return round( $alignment * 100 );
 	}
 
-	private function test_intent_fit( $analysis ) {
+	private function test_intent_fit( $analysis, $content_depth_score = 100 ) {
 		if ( !$this->ai_enabled ) return 'NA';
+
+		// Skip if content_depth is already failing - no point checking AI intent fit
+		// when the basic technical minimum isn't met
+		if ( $content_depth_score !== 'NA' && $content_depth_score < 100 ) {
+			return 'NA';
+		}
 
 		$intent = $analysis['ai']['intent'] ?? 'unknown';
 
@@ -1105,10 +1126,20 @@ class Meow_MWSEO_Score {
 
 	private function test_title_length( $post, $analysis ) {
 		$seo_title = get_post_meta( $post->ID, '_mwseo_title', true );
-		$title = !empty( $seo_title ) ? $seo_title : $analysis['title'];
+
+		// Build the full rendered page title (as it appears in search results)
+		if ( !empty( $seo_title ) ) {
+			// SEO Title is set - this is already the full page title
+			$title = $seo_title;
+		} else {
+			// No override - construct the full page title with site name
+			$site_name = trim( get_bloginfo( 'name' ) );
+			$title = $analysis['title'] . " | " . $site_name;
+		}
+
 		$len = mb_strlen( $title );
 
-		if ( $len === 0 ) return 0;
+		if ( $len === 0 ) return 'NA'; // Can't check length if title doesn't exist
 
 		// CJK override: For overwhelmingly CJK titles, use character-width check instead
 		if ( $this->mwseo_is_mostly_cjk( $title ) ) {
@@ -1563,10 +1594,10 @@ class Meow_MWSEO_Score {
 	public function get_enabled_ai_steps() {
 		$steps = [];
 
-		// Core AI steps (always run if AI is enabled)
-		$steps[] = 'summary'; // Includes intent, entities, semantic alignment
-
 		// Optional AI checks based on settings
+		if ( $this->core->get_option( 'check_semantic_alignment', false ) ) {
+			$steps[] = 'summary'; // Includes intent, entities, semantic alignment
+		}
 		if ( $this->core->get_option( 'check_grammar_typos', false ) ) {
 			$steps[] = 'grammar';
 		}
@@ -1667,7 +1698,7 @@ class Meow_MWSEO_Score {
 
 		$summary_prompt = "Analyze this content and provide:\n1. A one-sentence summary (max 90 chars)\n2. Content intent (choose one: QuickAnswer, Guide, HowTo, Product, Local, News, or General)\n3. Key entities/topics (max 5)\n\nTitle: {$analysis['title']}\nContent: " . substr( $analysis['content'], 0, 1000 ) . "\n\nRespond in JSON format: {\"summary\": \"...\", \"intent\": \"...\", \"entities\": [...], \"confidence\": 0.0-1.0}";
 
-		$response = $mwai->simpleTextQuery( $summary_prompt );
+		$response = $mwai->simpleTextQuery( $summary_prompt, [ 'scope' => 'seo' ] );
 
 		// Remove markdown code blocks if present
 		$response = preg_replace( '/```json\s*/', '', $response );
@@ -1718,15 +1749,17 @@ class Meow_MWSEO_Score {
 		// Merge the step data into AI section
 		$existing_data['ai'] = array_merge( $existing_data['ai'], $step_data );
 
-		// Update the post meta
+		// Update the post meta with merged AI data
 		update_post_meta( $post_id, '_mwseo_analysis', $existing_data );
 
 		// Recalculate overall score with new AI data
+		// Use 'quick' mode which preserves existing AI data from post meta
 		$post = get_post( $post_id );
 		if ( $post ) {
-			$result = $this->calculate( $post, 'baseline' ); // Use baseline to preserve the updated AI data
+			$result = $this->calculate( $post, 'quick' );
 			update_post_meta( $post_id, '_mwseo_overall', $result['overall'] );
 			update_post_meta( $post_id, '_mwseo_score', $result['overall'] );
+			update_post_meta( $post_id, '_mwseo_analysis', $result );
 		}
 
 		return true;

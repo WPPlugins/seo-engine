@@ -157,7 +157,6 @@ class Meow_MWSEO_Admin extends MeowCommon_Admin {
 			'site_name' => get_bloginfo('name'),
 			'options' => $this->core->sanitized_options(),
 			'google_analytics' => $this->core->get_google_analytics_state(),
-			'last_insights' => $this->core->get_last_insights(),
 			'active_seo_plugins' => [
 				'yoast'      => class_exists( 'WPSEO_Frontend' ),
 				'all_in_one' => class_exists( 'All_in_One_SEO_Pack' ),

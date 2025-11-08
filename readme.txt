@@ -4,12 +4,12 @@ Tags: seo, ai, analytics, google, optimization
 Donate link: https://www.patreon.com/meowapps
 Requires at least: 6.0
 Tested up to: 6.8
-Stable tag: 0.5.1
+Stable tag: 0.5.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Modern, AI-powered SEO for WordPress. No bloat, just results.
+Made it through the SEO plugin wasteland? You've earned a coffee ☺️ Quietly powerful AI SEO that actually works. No bloat, just results. Enjoy! 💕
 
 == Description ==
 
@@ -189,6 +189,20 @@ Yes! SEO Engine can track visits from GPTBot, Claude, Gemini, Perplexity, and ma
 SEO Engine works with Polylang, including post filtering and automatic AI language detection.
 
 == Changelog ==
+
+= 0.5.2 (2025/11/08) =
+* Add: Sorted issues are now prioritized by impact.
+* Add: Mouse wheel navigation between issues.
+* Fix: Resolved concurrent analysis issues.
+* Fix: Better page title validation.
+* Add: Magic Fix for Featured Image with enforced 'seo' scope for AI requests.
+* Add: Animated scoring and progressive penalty display.
+* Add: "Semantic Alignment" option in Settings.
+* Update: Pillar bullets reset to gray during analysis; skipped checks now shown as gray.
+* Update: REST used for Insights instead of Settings storage.
+* Fix: Duplicate issue reporting removed.
+* Fix: Custom sitemap post types and taxonomies restored.
+* Fix: Minor UI tweaks for Edit Post tabs (“Basic” / “SEO”).
 
 = 0.5.1 (2025/10/24) =
 * 🥳 This is the biggest update in SEO Engine’s history! A complete redesign from the ground up! Every part of the plugin has been improved: UI, performance, intelligence, analytics, and the overall experience.

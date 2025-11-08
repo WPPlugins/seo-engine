@@ -236,6 +236,12 @@ class Meow_MWSEO_Rest
 				'callback' => array( $this, 'rest_get_insights' )
 			) );
 
+			register_rest_route( $this->namespace, '/get_last_insights', array(
+				'methods' => 'GET',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_get_last_insights' )
+			) );
+
 			#endregion
 
 			#region REST WooCommerce
@@ -261,6 +267,17 @@ class Meow_MWSEO_Rest
 				'methods' => 'POST',
 				'permission_callback' => array( $this->core, 'can_access_settings' ),
 				'callback' => array( $this, 'rest_analysis_ai_step' )
+			) );
+			// NEW UNIFIED ANALYSIS API
+			register_rest_route( $this->namespace, '/analysis/init', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_analysis_init' )
+			) );
+			register_rest_route( $this->namespace, '/analysis/tech-step', array(
+				'methods' => 'POST',
+				'permission_callback' => array( $this->core, 'can_access_settings' ),
+				'callback' => array( $this, 'rest_analysis_tech_step' )
 			) );
 			register_rest_route( $this->namespace, '/get_all_ids', array(
 				'methods' => 'GET',
@@ -1092,6 +1109,22 @@ class Meow_MWSEO_Rest
 
 	#region Performance Insights
 
+	function rest_get_last_insights( ) {
+		$result = $this->core->get_last_insights( );
+
+		if ( $result === false ) {
+			return new WP_REST_Response([
+				'success' => false,
+				'message' => 'Failed to retrieve last insights.',
+			], 500 );
+		}
+
+		return new WP_REST_Response([
+			'success' => true,
+			'data' => $result
+		], 200);
+	}
+
 	function rest_get_insights( $request ) {
 		try {
 			$params = $request->get_json_params();
@@ -1582,7 +1615,7 @@ class Meow_MWSEO_Rest
 			$prompt .= "Use markdown for **bold** emphasis on issue names. Keep the tone friendly, personal, and encouraging. Address the user directly throughout. Total length: 5 sentences maximum across both paragraphs.";
 
 			// Get AI response
-			$insight_text = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo-engine' ] );
+			$insight_text = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo' ] );
 
 			// Store insight with timestamp
 			$this->core->update_option( 'daily_insight_text', $insight_text );
@@ -1985,7 +2018,7 @@ class Meow_MWSEO_Rest
 			$instructions .= $content . "\n\n";
 			$instructions .= "Please generate a robots.txt file based on the above information. Don't include any explanations, just provide the raw text of the robots.txt file. No quotes, no code blocks, just the text. The content should be SEO optimized and follow best practices for a WordPress website.\n\n";
 
-			$robots_txt = $mwai->simpleTextQuery( $instructions, ['scope' => 'seo-engine'] );
+			$robots_txt = $mwai->simpleTextQuery( $instructions, [ 'scope' => 'seo' ] );
 			if ( empty( $robots_txt ) || is_null( $robots_txt ) ) {
 				return new WP_REST_Response( [ 
 					'success' => false, 
@@ -2548,16 +2581,46 @@ class Meow_MWSEO_Rest
 			}
 
 			// Get updated analysis data
-			$score_data = get_post_meta( $post_id, '_mwseo_analysis', true );
-			$overall_score = get_post_meta( $post_id, '_mwseo_overall', true );
+			$analysis = get_post_meta( $post_id, '_mwseo_analysis', true );
 
-			return new WP_REST_Response( [
-				'success' => true,
+			// Extract issues found in this AI step
+			$step_issues = $this->extract_ai_step_issues( $step, $step_result, $analysis );
+
+			// Map step name to penalty key
+			$step_to_penalty_map = [
+				'summary' => 'semantic_alignment',
+				'grammar' => 'grammar_typos',
+				'authenticity' => 'authenticity_originality',
+				'personality' => 'personality_engagement',
+				'structure' => 'structure_quality',
+				'readability' => 'readability_score',
+				'topic' => 'topic_completeness'
+			];
+
+			// Get penalties for this specific step
+			$step_penalties = [];
+			$penalty_key = $step_to_penalty_map[$step] ?? null;
+			if ( $penalty_key && isset( $analysis['penalties'][$penalty_key] ) ) {
+				$step_penalties[$penalty_key] = $analysis['penalties'][$penalty_key];
+			}
+
+			// Debug logging
+			error_log( "SEO Engine - AI Step '{$step}' completed:" );
+			error_log( "  Penalty key: {$penalty_key}" );
+			error_log( "  Test value: " . ( isset( $analysis['tests'][$penalty_key] ) ? $analysis['tests'][$penalty_key] : 'NOT SET' ) );
+			error_log( "  Penalty value: " . ( isset( $analysis['penalties'][$penalty_key] ) ? $analysis['penalties'][$penalty_key] : 'NOT SET' ) );
+			error_log( "  Step penalties: " . json_encode( $step_penalties ) );
+			error_log( "  AI data: " . json_encode( $analysis['ai'] ?? [] ) );
+
+			// Return unified response format
+			return $this->success_response( [
 				'step' => $step,
-				'step_data' => $step_result,
-				'analysis' => $score_data,
-				'overall_score' => $overall_score
-			], 200 );
+				'completed' => true,
+				'score' => $analysis['overall'] ?? 0,
+				'step_issues' => $step_issues,
+				'step_penalties' => $step_penalties,
+				'analysis' => $analysis
+			] );
 
 		} catch ( Exception $e ) {
 			return new WP_REST_Response( [
@@ -2567,6 +2630,203 @@ class Meow_MWSEO_Rest
 				'step' => $step ?? 'unknown'
 			], 200 ); // Return 200 so client can handle gracefully
 		}
+	}
+
+	/**
+	 * NEW UNIFIED ANALYSIS API
+	 * Initialize analysis session and return metadata about what will be analyzed
+	 * POST /analysis/init
+	 * Body: { post_id: 123, mode: 'quick' | 'full' }
+	 */
+	function rest_analysis_init( $request ) {
+		global $mwseo_score;
+
+		try {
+			$params = $request->get_json_params();
+			$post_id = $params['post_id'] ?? null;
+			$mode = $params['mode'] ?? 'quick'; // 'quick' or 'full'
+
+			if ( !$post_id ) {
+				return $this->error_response( 'Missing post_id parameter', 'missing_post_id', 400 );
+			}
+
+			$post = get_post( $post_id );
+			if ( !$post ) {
+				return $this->error_response( 'Post not found', 'post_not_found', 404 );
+			}
+
+			if ( !$mwseo_score ) {
+				return $this->error_response( 'Score module not initialized', 'score_module_error', 500 );
+			}
+
+			// Generate a session ID
+			$session_id = wp_generate_uuid4();
+
+			// Store session metadata
+			update_post_meta( $post_id, '_mwseo_analysis_session', [
+				'session_id' => $session_id,
+				'started_at' => time(),
+				'mode' => $mode,
+			] );
+
+			// Get list of AI steps (if full mode)
+			$ai_steps = [];
+			if ( $mode === 'full' ) {
+				$ai_steps = $mwseo_score->get_enabled_ai_steps();
+			}
+
+			// Return metadata about what will be analyzed
+			return $this->success_response( [
+				'session_id' => $session_id,
+				'mode' => $mode,
+				'steps' => [
+					'tech' => [
+						'enabled' => true,
+						'name' => 'Technical Analysis'
+					],
+					'ai' => [
+						'enabled' => $mode === 'full' && count( $ai_steps ) > 0,
+						'steps' => $ai_steps
+					]
+				]
+			] );
+
+		} catch ( Exception $e ) {
+			return $this->error_response( $e->getMessage(), 'init_failed', 500 );
+		}
+	}
+
+	/**
+	 * Run technical analysis step
+	 * POST /analysis/tech-step
+	 * Body: { post_id: 123, session_id: 'uuid' }
+	 * Returns: Unified response with score, issues_found, penalties, analysis
+	 */
+	function rest_analysis_tech_step( $request ) {
+		global $mwseo_score;
+
+		try {
+			$params = $request->get_json_params();
+			$post_id = $params['post_id'] ?? null;
+			$session_id = $params['session_id'] ?? null;
+
+			if ( !$post_id || !$session_id ) {
+				return $this->error_response( 'Missing required parameters', 'missing_parameters', 400 );
+			}
+
+			// Check if session is still valid
+			$session_meta = get_post_meta( $post_id, '_mwseo_analysis_session', true );
+			if ( !$session_meta || $session_meta['session_id'] !== $session_id ) {
+				return $this->error_response( 'Session has been superseded by a newer analysis', 'stale_session', 409 );
+			}
+
+			$post = get_post( $post_id );
+			if ( !$post ) {
+				return $this->error_response( 'Post not found', 'post_not_found', 404 );
+			}
+
+			if ( !$mwseo_score ) {
+				return $this->error_response( 'Score module not initialized', 'score_module_error', 500 );
+			}
+
+			// Run technical analysis (baseline)
+			$result = $this->core->calculate_seo_score( $post, 'baseline' );
+
+			// Get updated analysis data
+			$analysis = get_post_meta( $post_id, '_mwseo_analysis', true );
+
+			// Extract issues found in this technical step
+			$step_issues = $this->extract_technical_issues( $analysis );
+
+			return $this->success_response( [
+				'step' => 'tech',
+				'completed' => true,
+				'score' => $analysis['overall'] ?? 0,
+				'step_issues' => $step_issues,
+				'step_penalties' => $analysis['penalties'] ?? [],
+				'analysis' => $analysis
+			] );
+
+		} catch ( Exception $e ) {
+			return $this->error_response( $e->getMessage(), 'tech_step_failed', 500 );
+		}
+	}
+
+	/**
+	 * Helper to extract technical issues from analysis
+	 * Returns list of issues with test, title, description, penalty
+	 */
+	private function extract_technical_issues( $analysis ) {
+		if ( !isset( $analysis['tests'] ) ) {
+			return [];
+		}
+
+		$issues = [];
+		$tests = $analysis['tests'];
+		$penalties = $analysis['penalties'] ?? [];
+		$max_penalties = $analysis['max_penalties'] ?? [];
+
+		// Technical tests (non-AI)
+		$technical_tests = [
+			'title_exists', 'title_unique_sitewide', 'title_length', 'slug_structure',
+			'excerpt_exists', 'excerpt_length', 'author_visible', 'content_depth',
+			'not_orphaned', 'internal_links', 'external_link_present', 'alt_coverage',
+			'schema_integrity', 'featured_image', 'meta_robots_tag'
+		];
+
+		foreach ( $technical_tests as $test_name ) {
+			if ( isset( $tests[$test_name] ) && $tests[$test_name] === 'fail' ) {
+				$issues[] = [
+					'test' => $test_name,
+					'penalty' => $penalties[$test_name] ?? 0,
+					'max_penalty' => $max_penalties[$test_name] ?? 0
+				];
+			}
+		}
+
+		return $issues;
+	}
+
+	/**
+	 * Helper to extract AI step issues from step result
+	 */
+	private function extract_ai_step_issues( $step, $step_result, $analysis ) {
+		$issues = [];
+
+		// Map step name to test/penalty key
+		$step_to_test_map = [
+			'summary' => 'semantic_alignment',
+			'grammar' => 'grammar_typos',
+			'authenticity' => 'authenticity_originality',
+			'personality' => 'personality_engagement',
+			'structure' => 'structure_quality',
+			'readability' => 'readability_score',
+			'topic' => 'topic_completeness'
+		];
+
+		$test_name = $step_to_test_map[$step] ?? null;
+		if ( !$test_name ) {
+			return $issues;
+		}
+
+		$tests = $analysis['tests'] ?? [];
+		$penalties = $analysis['penalties'] ?? [];
+
+		// Check if this AI step has a penalty (score < 100 or test failed)
+		// AI tests return numeric scores (0-100), not 'fail'
+		if ( isset( $tests[$test_name] ) ) {
+			$test_value = $tests[$test_name];
+			$has_penalty = ( is_numeric( $test_value ) && $test_value < 100 ) || $test_value === 'fail' || $test_value === 0;
+
+			if ( $has_penalty && isset( $penalties[$test_name] ) && $penalties[$test_name] > 0 ) {
+				$issues[] = [
+					'test' => $test_name,
+					'penalty' => $penalties[$test_name]
+				];
+			}
+		}
+
+		return $issues;
 	}
 
 	#endregion

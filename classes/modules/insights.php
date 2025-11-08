@@ -77,6 +77,7 @@ class Meow_MWSEO_Modules_Insights
 
     $args = array(
       'url' => $url,
+      //'url' => 'https://www.meowapps.com/', //! For testing purposes
       'key' => $this->key,
     );
 

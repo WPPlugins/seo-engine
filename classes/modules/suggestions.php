@@ -136,7 +136,7 @@ class Meow_MWSEO_Modules_Suggestions
 		$prompt = sprintf( '<instructions>Reply only with the asked content, no other text or explanations, nothing else. Your reply should be in %s.</instructions> <prompt>%s</prompt>', $language, $prompt );
 
 		try {
-			$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo-engine'] );
+			$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo' ] );
 			$ai_suggestion = Meow_MWSEO_Modules_Suggestions::verify_ai_suggestion( $ai_suggestion, $expected_size, $language, $core );
 		} catch ( Exception $e ) {
 			$core->log( "⚠️ AI Engine Error: " . $e->getMessage() );
@@ -186,7 +186,7 @@ class Meow_MWSEO_Modules_Suggestions
 			$prompt = sprintf('In %s, simplistically paraphrase the following "%s" (currently a %d characters string) into a string with less than %d characters, and ensure that its essential concepts and format are retained. Only the reduced form is required. Shortened string is: ', $language, $ai_suggestion, strlen($ai_suggestion), $expected_size);
 			
 			global $mwai;
-			$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo-engine'] );
+			$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo' ] );
 		}
 		
 		return $ai_suggestion;

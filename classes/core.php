@@ -74,8 +74,11 @@ class Meow_MWSEO_Core
 
 		// Website
 		//add_filter( 'wp_title', [ $this, 'render_title' ], 10, 2 );
-		add_filter( 'pre_get_document_title', [ $this, 'render_title' ], 99, 1 );
-		add_action( 'wp_head', [ $this, 'render_description' ], 99, 0 );
+		$use_content_seo = $this->get_option( 'content_seo', false );
+		if ( $use_content_seo ) {
+			add_filter( 'pre_get_document_title', [ $this, 'render_title' ], 99, 1 );
+			add_action( 'wp_head', [ $this, 'render_description' ], 99, 0 );
+		}
 
 		add_action( 'init', [ $this, 'reject_gptbot_user_agent' ], 99, 0 );
 
@@ -1285,9 +1288,9 @@ class Meow_MWSEO_Core
 				$binary =  !empty( $path ) && file_exists( $path ) ? file_get_contents( $path ) : null;
 
 				if ( !$binary ) {
-					$vision_result = $mwai->simpleVisionQuery( $prompt, $url, $path, [ 'scope' => 'seo-engine' ] );
+					$vision_result = $mwai->simpleVisionQuery( $prompt, $url, $path, [ 'scope' => 'seo' ] );
 				} else {
-					$vision_result = $mwai->simpleVisionQuery( $prompt, null, $binary, ['scope' => 'seo-engine' ] );
+					$vision_result = $mwai->simpleVisionQuery( $prompt, null, $binary, [ 'scope' => 'seo' ] );
 				}
 			}
 		}
