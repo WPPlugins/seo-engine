@@ -15,17 +15,17 @@ spl_autoload_register(function ( $class ) {
     if ( strpos( $class, 'Meow_MWSEO_Modules_' ) !== false ) {
       $file = MWSEO_PATH . '/classes/modules/' . str_replace( 'meow_mwseo_modules_', '', strtolower( $class ) ) . '.php';
     }
+    else if ( strpos( $class, 'Meow_MWSEO_Helpers_' ) !== false ) {
+      $file = MWSEO_PATH . '/classes/helpers/' . str_replace( 'meow_mwseo_helpers_', '', strtolower( $class ) ) . '.php';
+    }
     else if ( strpos( $class, 'Meow_MWSEO_' ) !== false ) {
       $file = MWSEO_PATH . '/classes/' . str_replace( 'meow_mwseo_', '', strtolower( $class ) ) . '.php';
     }
-    else if ( strpos( $class, 'MeowCommon_' ) !== false ) {
-      $file = MWSEO_PATH . '/common/' . str_replace( 'meowcommon_', '', strtolower( $class ) ) . '.php';
+    else if ( strpos( $class, 'MeowKit_MWSEO_' ) !== false ) {
+      $file = MWSEO_PATH . '/common/' . str_replace( 'meowkit_mwseo_', '', strtolower( $class ) ) . '.php';
     }
-    else if ( strpos( $class, 'MeowCommonPro_' ) !== false ) {
-      $file = MWSEO_PATH . '/common/premium/' . str_replace( 'meowcommonpro_', '', strtolower( $class ) ) . '.php';
-    }
-    else if ( strpos( $class, 'MeowPro_MWSEO_Ranks' ) !== false ) {
-      $file = MWSEO_PATH . '/premium/ranks/' . str_replace( 'meowpro_mwseo_ranks_', '', strtolower( $class ) ) . '.php';
+    else if ( strpos( $class, 'MeowKitPro_MWSEO_' ) !== false ) {
+      $file = MWSEO_PATH . '/common/premium/' . str_replace( 'meowkitpro_mwseo_', '', strtolower( $class ) ) . '.php';
     }
     else if ( strpos( $class, 'MeowPro_MWSEO_' ) !== false ) {
       $file = MWSEO_PATH . '/premium/' . str_replace( 'meowpro_mwseo_', '', strtolower( $class ) ) . '.php';

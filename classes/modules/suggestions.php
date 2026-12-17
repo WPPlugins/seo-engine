@@ -2,6 +2,10 @@
 
 class Meow_MWSEO_Modules_Suggestions
 {
+    // Shared by every prompt that writes titles or descriptions: models lean on long dashes,
+    // which read as AI-written in search results.
+    const STYLE_RULE = 'Do not use em-dashes or en-dashes to join ideas: use a comma, a colon or a period instead.';
+
     // TODO: Migrate $meta_key_seo_title to '_mwseo_title' and $meta_key_seo_excerpt to '_mwseo_excerpt'
     public static function prompt($post, $field, $customContent = null, $max_tokens = 500, $meta_key_seo_title = '_kiss_seo_title', $meta_key_seo_excerpt = '_kiss_seo_excerpt', $core = null ){
 		// Get the global core instance if not provided
@@ -20,7 +24,7 @@ class Meow_MWSEO_Modules_Suggestions
 			return false;
 		}
 
-		$language    = $core->get_option( 'language', 'English' );
+		$language    = $core->get_post_language_name( $post->ID );
 		$ai_keywords = $core->get_option( 'ai_keywords', false );
 
 		$originalContent = $customContent?? Meow_MWSEO_Modules_Suggestions::get_post_sample_context( $post, $core );
@@ -45,7 +49,7 @@ class Meow_MWSEO_Modules_Suggestions
 				break;
 			case 'title_seo_length':
 			case 'seo_title':
-				$prompt = sprintf( "For the website \"%s\". Given the original SEO title: \"%s\" and a sample from the post content : \"%s\", create a new, SEO-optimized title that will attract more clicks. The format should be \"<short_title_keywords> | <site name>\". Ideally between 40 and 50 characters. It should be absolutely CONCISE and LESS than 70 characters.", get_bloginfo( 'name' ), get_post_meta( $post->ID, $meta_key_seo_title, true ), $originalContent );
+				$prompt = sprintf( "For the website \"%s\". Given the original SEO title: \"%s\" and a sample from the post content : \"%s\", create a new, SEO-optimized title that will attract more clicks. The format should be \"<short_title_keywords> %s <site name>\". Ideally between 40 and 50 characters. It should be absolutely CONCISE and LESS than 70 characters.", get_bloginfo( 'name' ), get_post_meta( $post->ID, $meta_key_seo_title, true ), $originalContent, $core->get_title_separator() );
 				$expected_size = 60;
 				break;
 			case 'excerpt_seo_length':
@@ -84,13 +88,13 @@ class Meow_MWSEO_Modules_Suggestions
 					return false;
 				}
 
-				// Gather the posts that match the keywords.
-				$posts = get_posts( [
+				// Gather the posts that match the keywords, in the post's own language.
+				$posts = get_posts( $core->apply_language_filter( [
 					's' => implode( ' ', $keywords ),
 					'post_type' => 'any',
 					'post_status' => 'publish',
 					'numberposts' => 5,
-				] );
+				], $core->get_post_language_slug( $post->ID ) ) );
 
 				if ( empty( $posts ) ) {
 					$core->log( "⚠️ No posts found for the keywords." );
@@ -133,7 +137,7 @@ class Meow_MWSEO_Modules_Suggestions
 			}
 		}
 
-		$prompt = sprintf( '<instructions>Reply only with the asked content, no other text or explanations, nothing else. Your reply should be in %s.</instructions> <prompt>%s</prompt>', $language, $prompt );
+		$prompt = sprintf( '<instructions>Reply only with the asked content, no other text or explanations, nothing else. Your reply should be in %s. %s</instructions> <prompt>%s</prompt>', $language, self::STYLE_RULE, $prompt );
 
 		try {
 			$ai_suggestion = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo' ] );
@@ -198,17 +202,10 @@ class Meow_MWSEO_Modules_Suggestions
 			global $mwseo_core;
 			$core = $mwseo_core;
 		}
-		$check_live_content = $core->get_option( 'check_live_content', false );
-		
-		$content = '';
-		
-		// If check_live_content is enabled, try to fetch the live content
-		if ( $check_live_content ) {
-			$content = $core->get_live_content( $post );
-		} else {
-			$content = strip_tags( $post->post_content );
-		}
-		
+
+		// Live content (when enabled) is applied via the mwseo_post_content filter.
+		$content = apply_filters( 'mwseo_post_content', strip_tags( $post->post_content ), $post, true );
+
 		$words = str_word_count( $content, 1 );
 		$words_count = count( $words );
 

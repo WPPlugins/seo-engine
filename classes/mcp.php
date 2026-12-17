@@ -1,9 +1,13 @@
 <?php
 
 class Meow_MWSEO_MCP {
+  // Bulk tools walk posts in chunks this size, releasing the object cache between them
+  // so memory stays flat whatever the size of the site.
+  const BULK_CHUNK_SIZE = 50;
+
   private $core;
   private $api;
-  
+
   public function __construct( $core ) {
     $this->core = $core;
     
@@ -14,17 +18,153 @@ class Meow_MWSEO_MCP {
   public function init() {
     global $mwseo, $mwai;
     $this->api = $mwseo;
-    
+
     // Only register MCP if enabled AND AI Engine is available
     if ( $this->core->get_option( 'mcp_support', false ) && isset( $mwai ) ) {
       // Register MCP tools
       add_filter( 'mwai_mcp_tools', array( $this, 'register_tools' ) );
-      
+
       // Handle MCP tool execution
       add_filter( 'mwai_mcp_callback', array( $this, 'handle_tool_execution' ), 10, 4 );
     }
   }
-  
+
+  // Duplicate-title key: lowercase, no accents, punctuation as spaces, collapsed whitespace.
+  private function normalize_title( $title ) {
+    $title = mb_strtolower( remove_accents( $title ), 'UTF-8' );
+    $title = (string) preg_replace( '/[^\p{L}\p{N}]+/u', ' ', $title );
+    return trim( $title );
+  }
+
+  /**
+   * Walk every post matching $query_args, one chunk at a time.
+   *
+   * The bulk tools used to run get_posts( [ 'posts_per_page' => -1 ] ) and hold every
+   * WP_Post (post_content included) in memory at once. On sites with several hundred
+   * posts that ended in a fatal and an empty HTTP 500, which killed the whole MCP
+   * conversation for the client, not just the one tool.
+   *
+   * The ids are collected up front (they cost almost nothing to hold) and the posts are
+   * then fetched one chunk at a time, so this stays at one query per chunk with the meta
+   * cache primed by WP_Query, and the object cache is released between chunks. Fetching
+   * by id rather than paginating also means the loop cannot drift or spin if something
+   * filters the query.
+   *
+   * Any posts_per_page / offset in $query_args is ignored: this always walks them all.
+   */
+  private function each_post( $query_args ) {
+    $post_ids = get_posts( array_merge( $query_args, [
+      'posts_per_page' => -1,
+      'fields' => 'ids'
+    ] ) );
+
+    foreach ( array_chunk( $post_ids, self::BULK_CHUNK_SIZE ) as $chunk ) {
+      $posts = get_posts( array_merge( $query_args, [
+        'post__in' => $chunk,
+        'posts_per_page' => count( $chunk ),
+        'orderby' => 'post__in'
+      ] ) );
+
+      foreach ( $posts as $post ) {
+        yield $post;
+      }
+
+      $this->flush_runtime_cache();
+    }
+  }
+
+  /**
+   * Release the in-memory object cache so a long scan stays flat.
+   *
+   * wp_cache_supports() (WP 6.1+) has to be consulted first: core's compat shim calls
+   * _doing_it_wrong() for object cache drop-ins that don't advertise flush_runtime, and
+   * with WP_DEBUG on that notice can leak into the response body and break the JSON the
+   * MCP client parses. Such drop-ins simply keep their cache; deleting the entries
+   * instead would evict them from the persistent cache, which is worse.
+   */
+  private function flush_runtime_cache() {
+    if ( !function_exists( 'wp_cache_flush_runtime' ) ) {
+      return;
+    }
+    if ( function_exists( 'wp_cache_supports' ) && !wp_cache_supports( 'flush_runtime' ) ) {
+      return;
+    }
+    wp_cache_flush_runtime();
+  }
+
+  /**
+   * The description a post falls back to when it has no custom SEO excerpt, without
+   * running the content filter stack (see evaluate_effective_seo).
+   *
+   * Mirrors wp_trim_excerpt(): the manual excerpt wins, otherwise the raw content is
+   * trimmed with the same excerpt_length / excerpt_more filters, so the length we
+   * measure matches the excerpt the site actually outputs.
+   */
+  private function build_light_excerpt( $post ) {
+    if ( !empty( $post->post_excerpt ) ) {
+      return $post->post_excerpt;
+    }
+    $length = (int) apply_filters( 'excerpt_length', (int) _x( '55', 'excerpt_length' ) );
+    $more = apply_filters( 'excerpt_more', ' [&hellip;]' );
+    // wp_trim_words() strips the tags (and the block delimiter comments) for us.
+    return wp_trim_words( strip_shortcodes( $post->post_content ), $length, $more );
+  }
+
+  /**
+   * Evaluate the effective SEO quality of a post.
+   * Returns info about both custom and auto-generated SEO, plus any issues detected.
+   * This helps distinguish between "no custom SEO" vs "actually problematic SEO".
+   *
+   * The description falls back to build_light_excerpt() rather than get_the_excerpt(),
+   * which renders blocks, shortcodes and embeds for every post it touches. That is fine
+   * for a single post but it exhausted memory across a whole site, so all the bulk
+   * tools share this lighter evaluation and report the same numbers.
+   */
+  private function evaluate_effective_seo( $post ) {
+    $has_custom_title = (bool) get_post_meta( $post->ID, $this->core->meta_key_seo_title, true );
+    $has_custom_desc = (bool) get_post_meta( $post->ID, $this->core->meta_key_seo_excerpt, true );
+
+    $effective_title = $this->core->get_seo_title( $post );
+    $effective_desc = $has_custom_desc ? $this->core->get_seo_excerpt( $post ) :
+      $this->build_light_excerpt( $post );
+
+    // Use display width instead of character count (CJK chars count as 2). Measured on
+    // the decoded text, since that is what ends up in the SERP: a custom title kept as
+    // "Cats &amp; Dogs" is 11 units wide, not 15.
+    $title_width = $this->core->get_display_width( html_entity_decode( (string) $effective_title ) );
+    $desc_width = $this->core->get_display_width( html_entity_decode( (string) $effective_desc ) );
+
+    // Evaluate title quality (optimal: 30-75 display units)
+    $title_issues = [];
+    if ( $title_width < 30 ) {
+      $title_issues[] = 'too_short';
+    }
+    if ( $title_width > 75 ) {
+      $title_issues[] = 'too_long';
+    }
+
+    // Evaluate description quality (optimal: 80-160 display units)
+    $desc_issues = [];
+    if ( empty( $effective_desc ) || $desc_width < 80 ) {
+      $desc_issues[] = 'too_short';
+    }
+    if ( $desc_width > 160 ) {
+      $desc_issues[] = 'too_long';
+    }
+
+    return [
+      'has_custom_title' => $has_custom_title,
+      'has_custom_description' => $has_custom_desc,
+      'effective_title' => $effective_title,
+      'effective_description' => $effective_desc,
+      'title_display_width' => $title_width,
+      'description_display_width' => $desc_width,
+      'title_issues' => $title_issues,
+      'description_issues' => $desc_issues,
+      'needs_attention' => !empty( $title_issues ) || !empty( $desc_issues )
+    ];
+  }
+
   public function register_tools( $tools ) {
     // IMPORTANT: When defining inputSchema with no properties, do NOT include an empty 
     // 'properties' => [] array. This can cause MCP parsers to fail silently. 
@@ -33,8 +173,9 @@ class Meow_MWSEO_MCP {
     // SEO Title Operations
     $tools[] = [
       'name' => 'mwseo_get_seo_title',
-      'description' => 'Get the SEO meta title for a post. This is the title that appears in search engine results (SERPs) and browser tabs, not the WordPress post title. Returns the custom SEO title if set, otherwise returns the default generated title. Use this to see what title search engines will display.',
+      'description' => 'Get a post\'s SEO title, the one search engines show: the custom one when set, otherwise the generated default.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -49,8 +190,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_set_seo_title',
-      'description' => 'Set a custom SEO meta title for a post. This overrides the WordPress post title for search engines. Optimal length is 50-60 characters to avoid truncation in search results. The title should be compelling and include target keywords near the beginning.',
+      'description' => 'Set a post\'s custom SEO title for search engines. Aim for 50 to 60 characters.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'write',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -70,8 +212,9 @@ class Meow_MWSEO_MCP {
     // SEO Excerpt Operations
     $tools[] = [
       'name' => 'mwseo_get_seo_excerpt',
-      'description' => 'Get the SEO meta description for a post. This is the description snippet that appears under the title in search engine results. Returns the custom meta description if set, otherwise returns the default excerpt. This is crucial for click-through rates from search results.',
+      'description' => 'Get a post\'s meta description: the custom one when set, otherwise the default excerpt.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -86,8 +229,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_set_seo_excerpt',
-      'description' => 'Set the SEO meta description for a post. This text appears in search results under the title and should be 80-160 characters. Write it like an elevator pitch - compelling, clear, and including target keywords naturally. This directly impacts click-through rate from search results.',
+      'description' => 'Set a post\'s meta description, shown under the title in search results. Aim for 80 to 160 characters.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'write',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -107,8 +251,9 @@ class Meow_MWSEO_MCP {
     // SEO Score Operations
     $tools[] = [
       'name' => 'mwseo_get_seo_score',
-      'description' => 'Get the complete SEO analysis for a post including score (0-100), status, detailed test results, and all issues found. Returns the full analysis object with scores for individual tests like title_exists, excerpt_length, readability_score, etc. Each test returns a score or "NA" if not applicable. Use this to understand exactly what SEO issues a post has.',
+      'description' => 'Get the stored SEO analysis of a post: score (0-100), status, the result of each test (a score, or "NA") and the issues found.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -123,8 +268,9 @@ class Meow_MWSEO_MCP {
     
     $tools[] = [
       'name' => 'mwseo_do_seo_scan',
-      'description' => 'Run a fresh comprehensive SEO analysis on a post. This re-calculates the SEO score by analyzing content quality, meta tags, readability, image alt text, internal/external links, and more. Use this after making changes to a post to see updated scores. Returns the complete analysis with individual test scores and overall rating.',
+      'description' => 'Run a full SEO analysis of one post again (content, meta tags, readability, images, links) and return it. Use after changing the post.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'write',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -139,8 +285,9 @@ class Meow_MWSEO_MCP {
     
     $tools[] = [
       'name' => 'mwseo_get_scored_posts',
-      'description' => 'Get a list of all posts that have been analyzed with their SEO scores. Useful for identifying posts that need SEO improvements. Supports filtering by post type and status to narrow down results.',
+      'description' => 'List analyzed posts with their SEO scores. Filters: post type and status.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -164,8 +311,9 @@ class Meow_MWSEO_MCP {
     // Insights
     $tools[] = [
       'name' => 'mwseo_get_insights',
-      'description' => 'Get Google PageSpeed Insights data for a specific post URL. Returns performance metrics, Core Web Vitals (LCP, FID, CLS), accessibility score, best practices compliance, and SEO technical audit. This analyzes actual page load performance from Google\'s perspective. Note: This makes a live API call to Google and may take a few seconds.',
+      'description' => 'Get Google PageSpeed Insights for a post: performance, Core Web Vitals, accessibility, best practices and technical SEO. Calls Google live and takes a few seconds.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -181,8 +329,9 @@ class Meow_MWSEO_MCP {
     // Robots.txt Operations
     $tools[] = [
       'name' => 'mwseo_get_robots_txt',
-      'description' => 'Get the current robots.txt file content from the website root. This file tells search engine crawlers which pages they can and cannot access. Returns the actual file content if it exists, otherwise returns the WordPress default robots.txt rules.',
+      'description' => 'Get the site\'s robots.txt: the file when it exists, otherwise WordPress\'s default rules.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object'
       ]
@@ -190,8 +339,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_set_robots_txt',
-      'description' => 'Update the robots.txt file in the website root. Use this to control which search engine crawlers can access which parts of your site. IMPORTANT: Be very careful - incorrect rules can accidentally block search engines from indexing your entire site. Always include "User-agent: *" and "Sitemap:" directives.',
+      'description' => 'Replace the site\'s robots.txt. A wrong rule can block search engines from the whole site: keep "User-agent: *" and the "Sitemap:" line.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'write',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -207,8 +357,9 @@ class Meow_MWSEO_MCP {
     // Analytics Operations (Source-Agnostic)
     $tools[] = [
       'name' => 'mwseo_get_analytics_data',
-      'description' => 'Get analytics data from the currently configured source (Google Analytics, Plausible Analytics, or Private Analytics). Specify metric="summary" for traffic overview (visitors, pageviews, sessions, bounce rate) or metric="top_posts" for most visited content. Supports date range filtering and country filtering. Defaults to current month if dates omitted. Examples: (1) Get current month summary: metric="summary". (2) Get January top posts: metric="top_posts", start_date="2024-01-01", end_date="2024-01-31". (3) Get US traffic only: metric="top_posts", country="US". Respects the Display Source setting in the dashboard.',
+      'description' => 'Get traffic from the analytics source set in SEO Engine (Google Analytics, Plausible, Matomo or Private Analytics). metric "summary" returns visitors, pageviews, sessions and bounce rate; metric "top_posts" returns the most visited content. Optional start_date, end_date (default: this month) and country.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -240,9 +391,35 @@ class Meow_MWSEO_MCP {
     ];
 
     $tools[] = [
-      'name' => 'mwseo_get_analytics_top_countries',
-      'description' => 'Get a ranked list of countries where your website visitors come from, sorted by traffic volume. Returns country codes and visitor counts aggregated from top posts data. Helps identify your main audience locations for targeted content strategy and localization decisions. Note: Country data requires Google Analytics or Plausible Analytics; will return an error if using Private Analytics.',
+      'name' => 'mwseo_get_post_analytics',
+      'description' => 'Get the traffic of one post or page (visits, unique visitors, pageviews) from the configured analytics source. Optional date range, default this month.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'post_id' => [
+            'type' => 'integer',
+            'description' => 'The WordPress post ID to get analytics for.'
+          ],
+          'start_date' => [
+            'type' => 'string',
+            'description' => 'Optional: Start date in YYYY-MM-DD format. Omit for current month.'
+          ],
+          'end_date' => [
+            'type' => 'string',
+            'description' => 'Optional: End date in YYYY-MM-DD format. Omit for current month.'
+          ]
+        ],
+        'required' => ['post_id']
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_get_analytics_top_countries',
+      'description' => 'List the countries visitors come from, by traffic. Needs Google Analytics or Plausible; Private Analytics returns an error.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object'
       ]
@@ -251,8 +428,9 @@ class Meow_MWSEO_MCP {
     // Utility Tools
     $tools[] = [
       'name' => 'mwseo_get_post_by_slug',
-      'description' => 'Look up a post by its URL slug to get the WordPress post ID. The slug is the URL-friendly part of the post URL (e.g., "my-awesome-post" from example.com/my-awesome-post). Returns post ID, title, and type. Use this when you know the URL but need the post ID for other operations.',
+      'description' => 'Find a post by its URL slug and return its ID, title and type.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -272,14 +450,15 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_bulk_seo_scan',
-      'description' => 'Run SEO analysis on multiple posts at once. More efficient than calling mwseo_do_seo_scan individually for each post. Useful for auditing entire categories, updating scores after SEO changes, or analyzing all posts of a specific type. Returns results for all posts with their individual scores.',
+      'description' => 'Refresh the SEO scores of several posts with quick scans (existing AI results are kept). At most 20 posts per call; extra IDs come back in "skipped". For a full AI analysis of one post, use mwseo_do_seo_scan.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'write',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
           'post_ids' => [
             'type' => 'array',
-            'description' => 'Array of WordPress post IDs to analyze. Example: [123, 456, 789]',
+            'description' => 'Array of WordPress post IDs to scan, max 20 per call (extras are returned in "skipped" for the next call). Example: [123, 456, 789]',
             'items' => [
               'type' => 'integer'
             ]
@@ -292,8 +471,9 @@ class Meow_MWSEO_MCP {
     // Advanced SEO Tools
     $tools[] = [
       'name' => 'mwseo_get_posts_by_score_range',
-      'description' => 'Find all posts with SEO scores within a specific range. Useful for targeted optimization - find posts scoring 40-69 that need improvement, or 70+ that are doing well. Scores: 0-39=Poor, 40-69=Needs Work, 70+=Good. Returns post IDs, titles, and current scores.',
+      'description' => 'Find posts whose SEO score is within a range (0-39 poor, 40-69 needs work, 70+ good). Returns IDs, titles and scores.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -316,8 +496,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_get_posts_missing_seo',
-      'description' => 'Find posts that lack SEO meta titles or descriptions. These are critical SEO gaps - posts without these will use auto-generated values which are often suboptimal. Returns list of posts showing which field is missing. Perfect for finding quick wins in your SEO strategy.',
+      'description' => 'Find posts with no custom SEO title or description. Their generated values are often fine: for posts with a real problem, use mwseo_get_posts_needing_seo.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -336,9 +517,37 @@ class Meow_MWSEO_MCP {
     ];
 
     $tools[] = [
-      'name' => 'mwseo_search_posts',
-      'description' => 'Search posts by title or content keywords. Use this to find specific posts when you don\'t know the post ID. Returns matching posts with their IDs, titles, permalinks, and SEO scores if available. Useful for finding posts about specific topics for optimization.',
+      'name' => 'mwseo_get_posts_needing_seo',
+      'description' => 'Find posts whose effective SEO title or description (custom or generated) is too short or too long: titles outside 30-75 and descriptions outside 80-160 of display width (CJK characters count as 2).',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'post_type' => [
+            'type' => 'string',
+            'description' => 'Filter by post type: "post", "page", "product", etc. Leave empty to search all post types.',
+            'default' => ''
+          ],
+          'issue_type' => [
+            'type' => 'string',
+            'description' => 'Filter by issue type: "title" for title issues only, "description" for description issues only, "any" for either (default).',
+            'default' => 'any'
+          ],
+          'limit' => [
+            'type' => 'integer',
+            'description' => 'Maximum number of results to return',
+            'default' => 50
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_search_posts',
+      'description' => 'Search posts by title or content. Returns IDs, titles, permalinks and SEO scores.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -363,8 +572,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_get_recent_posts',
-      'description' => 'Get recently published posts from the last N days. Perfect for auditing new content to ensure it starts with good SEO. Returns posts with their SEO scores and whether they have SEO titles/descriptions set. Use this to catch SEO issues early on new content.',
+      'description' => 'List posts published in the last N days, with their SEO score and whether an SEO title and description are set.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -384,8 +594,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_generate_sitemap_preview',
-      'description' => 'Preview what URLs would be included in the XML sitemap without generating the actual file. Shows post URLs, last modified dates, and post types. Useful for understanding what content search engines will discover through the sitemap.',
+      'description' => 'Preview the URLs the XML sitemap would contain, with last modified dates and post types. Nothing is written.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -405,8 +616,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_check_duplicate_titles',
-      'description' => 'Find posts with identical SEO titles. Duplicate titles confuse search engines about which page to rank for a query, hurting SEO for both pages. Returns groups of posts sharing the same title. Fix these by making each title unique and descriptive.',
+      'description' => 'Find published content of every public post type whose titles collide. Compares the title actually used (custom SEO title, else post title), ignoring case, spacing, punctuation and accents. Returns groups marked "exact" or "similar", each post with its title, type and source.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object'
       ]
@@ -414,8 +626,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_get_seo_statistics',
-      'description' => 'Get comprehensive SEO statistics for the entire website. Returns total posts analyzed, average SEO score, score distribution (A/B/C/D/F grades), and percentage of posts with SEO titles/descriptions. Use this for high-level health check and identifying overall optimization opportunities.',
+      'description' => 'Get site-wide SEO statistics: total posts, average score, score distribution, how many posts have custom SEO, and "posts_needing_attention" (title or description too short or too long). A low custom rate is fine when the generated titles are good.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object'
       ]
@@ -424,8 +637,9 @@ class Meow_MWSEO_MCP {
     // AI Keywords
     $tools[] = [
       'name' => 'mwseo_get_ai_keywords',
-      'description' => 'Get the AI-extracted keywords for a post. These keywords help SEO Engine optimize the content analysis and scoring. They are NOT WordPress tags or categories, but semantic keywords that guide the SEO optimization process.',
+      'description' => 'Get the target topics (AI keywords) of a post. They are internal to SEO Engine, not WordPress tags or categories.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -440,8 +654,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_set_ai_keywords',
-      'description' => 'Set AI keywords for a post to guide SEO Engine optimization. These keywords help the plugin understand what topics and concepts are important in the content, enabling better SEO analysis and recommendations. They are internal to SEO Engine and not WordPress tags.',
+      'description' => 'Set the target topics (AI keywords) of a post. They guide the AI when it writes the SEO title, description, slug and internal link suggestions; they are not shown on the site and do not change the SEO score.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'write',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -464,8 +679,9 @@ class Meow_MWSEO_MCP {
     // Bot Analytics - Advanced Tools
     $tools[] = [
       'name' => 'mwseo_query_bot_traffic',
-      'description' => 'Flexible query tool for AI bot traffic with timeline analysis and rollups. Returns both aggregate statistics and time-series data to answer questions like "Show me ClaudeBot activity on my pricing page this month, grouped by day" or "What\'s the overall bot traffic trend?". This single tool covers most bot traffic analysis needs including trends, top pages, and specific post tracking.',
+      'description' => 'Query AI bot traffic: totals and a timeline, by bot, post and period (for example ClaudeBot on one page this month, grouped by day).',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -485,6 +701,11 @@ class Meow_MWSEO_MCP {
             'type' => 'string',
             'description' => 'Optional: Filter by specific bot name (e.g., "GPTBot", "ClaudeBot", "Google-Extended", "PerplexityBot"). Omit to see all bots. Case-sensitive exact match.'
           ],
+          'bot_type' => [
+            'type' => 'string',
+            'description' => 'Optional: Filter by bot category. "ai" = AI assistants, trainers and answer engines (GPTBot, ClaudeBot, PerplexityBot, Google-Extended...); "search" = classic search-index crawlers (Googlebot family, bingbot); "all" = no filter. One call replaces summing per-bot queries by hand.',
+            'enum' => ['ai', 'search', 'all']
+          ],
           'group_by' => [
             'type' => 'string',
             'description' => 'Optional: Time grouping for trend analysis. Options: "hour" (hourly breakdown), "day" (daily breakdown - most common), "week" (weekly aggregates), "month" (monthly aggregates). Omit for aggregates only without timeline.',
@@ -502,8 +723,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_rank_posts_for_bots',
-      'description' => 'Rank posts by bot visit frequency to find most or least visited content. Perfect for discovering which content attracts AI crawlers (most visited) or which published posts are being ignored (least visited). Supports filtering by bot type, post type, and minimum visit thresholds.',
+      'description' => 'Rank posts by AI bot visits, most or least visited. Filters: bot, post type, minimum visits.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -542,8 +764,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_bot_profile',
-      'description' => 'Comprehensive deep-dive analysis for a specific AI bot. Returns headline statistics, top visited posts, daily visit cadence, and anomaly detection (spikes vs prior period). Use this to understand a bot\'s behavior patterns, crawl frequency, content preferences, and detect unusual activity.',
+      'description' => 'Profile one AI bot: headline numbers, its most visited posts, visits per day and spikes compared with the previous period.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -566,8 +789,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_compare_bot_periods',
-      'description' => 'Compare bot traffic between two time periods to identify trends, growth, or decline. Returns percent changes, trend indicators (increasing/decreasing/stable), and highlights posts with the biggest traffic shifts. Useful for measuring impact of content changes, SEO improvements, or seasonal patterns in bot activity.',
+      'description' => 'Compare AI bot traffic between two periods: percent changes, trend, and the posts that moved the most.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -601,8 +825,9 @@ class Meow_MWSEO_MCP {
 
     $tools[] = [
       'name' => 'mwseo_bot_mix',
-      'description' => 'Analyze the distribution of bot traffic across different AI crawlers with percentage breakdowns. Also detects new bots that appeared during the period (weren\'t present in prior 30 days). Useful for understanding your bot audience composition, identifying dominant crawlers, and spotting emerging AI platforms indexing your content.',
+      'description' => 'Show how AI bot traffic is split between crawlers, in percentages, and which bots are new (absent in the previous 30 days).',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -625,25 +850,370 @@ class Meow_MWSEO_MCP {
     // Magic Fix / Issues
     $tools[] = [
       'name' => 'mwseo_get_issues',
-      'description' => 'Get detailed SEO issues found for a post. Returns a list of specific problems (e.g., "excerpt_length", "readability_score", "alt_coverage") with their current scores and what needs to be fixed. This is the detailed breakdown that shows exactly what is wrong with the post SEO.',
+      'description' => 'Get SEO issues. With post_id: the failed tests of that post, with scores and severity. Without: the most common failing tests across the site.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'read',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
           'post_id' => [
             'type' => 'integer',
-            'description' => 'The WordPress post ID'
+            'description' => 'Optional. The WordPress post ID for a per-post breakdown. Omit for a site-wide aggregate.'
+          ],
+          'sample_size' => [
+            'type' => 'integer',
+            'description' => 'Site-wide mode only. Maximum number of scanned posts to aggregate over. Default 5000.',
+            'default' => 5000
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_suggest_seo_title',
+      'description' => 'Write SEO title candidates for a post with AI (3 by default). Optional target_query steers them toward a search the page already ranks for. Apply one with mwseo_set_seo_title. Requires AI Engine.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'post_id' => [
+            'type' => 'integer',
+            'description' => 'The post ID to suggest titles for.'
+          ],
+          'target_query' => [
+            'type' => 'string',
+            'description' => 'Optional. A search query the page should rank for. Candidates will naturally include this phrasing.'
+          ],
+          'count' => [
+            'type' => 'integer',
+            'description' => 'Number of candidate titles to return. Default 3, max 10.',
+            'default' => 3
           ]
         ],
-        'required' => ['post_id']
+        'required' => [ 'post_id' ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_suggest_seo_excerpt',
+      'description' => 'Write meta description candidates for a post with AI (3 by default). Optional target_query steers them toward a search the page already ranks for. Apply one with mwseo_set_seo_excerpt. Requires AI Engine.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'post_id' => [
+            'type' => 'integer',
+            'description' => 'The post ID to suggest meta descriptions for.'
+          ],
+          'target_query' => [
+            'type' => 'string',
+            'description' => 'Optional. A search query the page should rank for. Candidates will naturally include this phrasing.'
+          ],
+          'count' => [
+            'type' => 'integer',
+            'description' => 'Number of candidates to return. Default 3, max 10.',
+            'default' => 3
+          ]
+        ],
+        'required' => [ 'post_id' ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_get_orphan_pages',
+      'description' => 'Find published posts that no other post links to. By default only posts of 300 words or more; up to 2000 candidates are scanned per call.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'post_type' => [
+            'type' => 'string',
+            'description' => 'Post type to scan. Defaults to "post".',
+            'default' => 'post'
+          ],
+          'lang' => [
+            'type' => 'string',
+            'description' => 'Optional. Polylang language slug (e.g. "en", "fr", "ja"). Only effective if Polylang is active.'
+          ],
+          'created_after' => [
+            'type' => 'string',
+            'description' => 'Optional. ISO date (YYYY-MM-DD). Only consider posts created on or after this date. Useful to skip very old content.'
+          ],
+          'min_word_count' => [
+            'type' => 'integer',
+            'description' => 'Skip posts below this word count. Default 300 (substantive posts only). CJK content is estimated via character count.',
+            'default' => 300
+          ],
+          'limit' => [
+            'type' => 'integer',
+            'description' => 'Maximum number of orphans to return, sorted by word count desc. Default 50, max 500.',
+            'default' => 50
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_suggest_internal_links',
+      'description' => 'Suggest posts worth linking to from a post (post_id) or a draft (draft_content): AI-ranked candidates, each with an excerpt. Takes 5 to 15 seconds. For where to place a link, call mwseo_generate_internal_link_placements with the chosen target. Requires Pro and AI Engine.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'post_id' => [
+            'type' => 'integer',
+            'description' => 'WordPress post ID of an existing post. Either this OR draft_content must be provided.'
+          ],
+          'draft_content' => [
+            'type' => 'object',
+            'description' => 'Draft payload for unsaved content (use during drafting before publish). Either this OR post_id must be provided.',
+            'properties' => [
+              'title' => [ 'type' => 'string', 'description' => 'Draft title' ],
+              'content' => [ 'type' => 'string', 'description' => 'Draft body (HTML or plain text)' ],
+              'post_type' => [ 'type' => 'string', 'description' => 'Optional. Defaults to "post".', 'default' => 'post' ]
+            ],
+            'required' => [ 'title', 'content' ]
+          ],
+          'max_candidates' => [
+            'type' => 'integer',
+            'description' => 'Maximum candidates returned. Default 10, max 10.',
+            'default' => 10
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_generate_internal_link_placements',
+      'description' => 'For a source post or draft and ONE target post, propose where to place the link: {search, replace, reason} suggestions ready to apply. Takes 5 to 10 seconds. Call after mwseo_suggest_internal_links. Requires Pro and AI Engine.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'post_id' => [
+            'type' => 'integer',
+            'description' => 'Source post ID. Either this OR draft_content must be provided.'
+          ],
+          'draft_content' => [
+            'type' => 'object',
+            'description' => 'Draft source payload. Either this OR post_id must be provided.',
+            'properties' => [
+              'title' => [ 'type' => 'string' ],
+              'content' => [ 'type' => 'string' ],
+              'post_type' => [ 'type' => 'string', 'default' => 'post' ]
+            ],
+            'required' => [ 'title', 'content' ]
+          ],
+          'target_post_id' => [
+            'type' => 'integer',
+            'description' => 'Target post ID (from a candidate returned by mwseo_suggest_internal_links).'
+          ]
+        ],
+        'required' => [ 'target_post_id' ]
+      ]
+    ];
+
+    // Google Search Console (Pro)
+    $tools[] = [
+      'name' => 'mwseo_gsc_status',
+      'description' => 'Check the Google Search Console connection: connected or not, the selected property, the available properties, and the sign-in URL when not connected. Call it before any other mwseo_gsc_ tool. Requires Pro.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [ 'type' => 'object' ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_gsc_quick_wins',
+      'description' => 'Find Search Console opportunities in four groups: close to first page (ranking 5 to 15 with many impressions), title and meta (many impressions, low CTR), AI Overview suspects (top 5 with a very low CTR) and hidden gems (high CTR, few impressions). Each one comes with a recommended action, the next tool to run and an estimated click gain. Requires Pro and a connected GSC property.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'days' => [
+            'type' => 'integer',
+            'description' => 'Lookback window in days. Default 28, max 90.',
+            'default' => 28
+          ],
+          'min_impressions' => [
+            'type' => 'integer',
+            'description' => 'Ignore queries with fewer impressions than this in the period (noise filter). Default 50.',
+            'default' => 50
+          ],
+          'limit_per_category' => [
+            'type' => 'integer',
+            'description' => 'Maximum opportunities returned per category. Default 5, max 50.',
+            'default' => 5
+          ],
+          'property' => [
+            'type' => 'string',
+            'description' => 'Optional. Override the active Search Console property (use the siteUrl from mwseo_gsc_status). Use this for multi-domain Polylang/WPML setups to query a specific language site.'
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_gsc_ai_overview_suspects',
+      'description' => 'List queries where the site ranks in the top 5 but gets under 35% of the clicks expected at that position, the usual sign of a Google AI Overview answering in its place. Requires Pro and a connected GSC property.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'days' => [
+            'type' => 'integer',
+            'description' => 'Lookback window in days. Default 28, max 90.',
+            'default' => 28
+          ],
+          'min_impressions' => [
+            'type' => 'integer',
+            'description' => 'Ignore queries with fewer impressions than this in the period (noise filter). Default 50.',
+            'default' => 50
+          ],
+          'limit_per_category' => [
+            'type' => 'integer',
+            'description' => 'Maximum suspects returned. Default 5, max 50.',
+            'default' => 5
+          ],
+          'property' => [
+            'type' => 'string',
+            'description' => 'Optional. Override the active Search Console property (use the siteUrl from mwseo_gsc_status).'
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_gsc_site_pulse',
+      'description' => 'Get the site\'s Search Console totals for a period (clicks, impressions, average position, CTR) and the change from the previous period. Requires Pro and a connected GSC property.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'days' => [
+            'type' => 'integer',
+            'description' => 'Period length in days. The prior comparison period is the same length immediately before. Default 28.',
+            'default' => 28
+          ],
+          'property' => [
+            'type' => 'string',
+            'description' => 'Optional. Override the active property (siteUrl). For multi-domain setups.'
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_gsc_weekly_digest',
+      'description' => 'Get a Search Console digest in one call: site totals and trends, the top opportunity of each Quick Wins group, the pages that moved the most, and queries that appeared this period. Requires Pro and a connected GSC property.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'days' => [
+            'type' => 'integer',
+            'description' => 'Period length in days. The prior comparison period is the same length immediately before. Default 7 (one week).',
+            'default' => 7
+          ],
+          'property' => [
+            'type' => 'string',
+            'description' => 'Optional. Override the active property (siteUrl). For multi-domain setups.'
+          ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_gsc_post_pulse',
+      'description' => 'Get the Search Console figures of one post: a one-line summary, its top queries, and clicks, impressions and position compared with the previous period. Requires Pro and a connected GSC property.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'post_id' => [
+            'type' => 'integer',
+            'description' => 'The WordPress post ID to inspect.'
+          ],
+          'days' => [
+            'type' => 'integer',
+            'description' => 'Current period length in days (the prior comparison period is the same length immediately before). Default 28.',
+            'default' => 28
+          ],
+          'property' => [
+            'type' => 'string',
+            'description' => 'Optional. Override the active Search Console property (siteUrl). For multi-domain setups.'
+          ],
+          'debug' => [
+            'type' => 'boolean',
+            'description' => 'Optional. If true, include a _debug block in the response (code version + actual date windows queried). For verifying deployments and diagnosing empty-period issues.',
+            'default' => false
+          ]
+        ],
+        'required' => [ 'post_id' ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_gsc_top_queries',
+      'description' => 'List the top search queries from Search Console (clicks, impressions, CTR, position), for the site or for one page or country. For opportunities, use mwseo_gsc_quick_wins. Requires Pro and a connected GSC property.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'days' => [ 'type' => 'integer', 'description' => 'Lookback window in days. Default 28.', 'default' => 28 ],
+          'limit' => [ 'type' => 'integer', 'description' => 'Max queries to return. Default 25, max 1000.', 'default' => 25 ],
+          'page_url' => [ 'type' => 'string', 'description' => 'Optional. Full URL of a single page to scope the queries to.' ],
+          'country' => [ 'type' => 'string', 'description' => 'Optional. ISO 3-letter country code (e.g. "usa", "fra", "jpn").' ],
+          'property' => [ 'type' => 'string', 'description' => 'Optional. Override the active Search Console property (siteUrl). For multi-domain setups.' ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_gsc_top_pages',
+      'description' => 'List the top pages by clicks from Search Console (clicks, impressions, CTR, position), each matched to its post when there is one. Requires Pro and a connected GSC property.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'read',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'days' => [ 'type' => 'integer', 'description' => 'Lookback window in days. Default 28.', 'default' => 28 ],
+          'limit' => [ 'type' => 'integer', 'description' => 'Max pages to return. Default 25, max 1000.', 'default' => 25 ],
+          'property' => [ 'type' => 'string', 'description' => 'Optional. Override the active Search Console property (siteUrl). For multi-domain setups.' ]
+        ]
+      ]
+    ];
+
+    $tools[] = [
+      'name' => 'mwseo_gsc_set_property',
+      'description' => 'Choose the Search Console property to query, for example "https://example.com/" or "sc-domain:example.com". See mwseo_gsc_status for the list. Requires Pro and a connected GSC property.',
+      'category' => 'SEO Engine',
+      'accessLevel' => 'write',
+      'inputSchema' => [
+        'type' => 'object',
+        'properties' => [
+          'property' => [ 'type' => 'string', 'description' => 'The siteUrl from mwseo_gsc_status available_properties.' ]
+        ],
+        'required' => [ 'property' ]
       ]
     ];
 
     // Post Management
     $tools[] = [
       'name' => 'mwseo_skip_post',
-      'description' => 'Mark a post to skip SEO analysis. Use this for posts that should not be analyzed (e.g., drafts, private pages, or content you do not want indexed). The post will be excluded from SEO scoring and reports.',
+      'description' => 'Exclude a post from SEO analysis, scoring and reports.',
       'category' => 'SEO Engine',
+      'accessLevel' => 'write',
       'inputSchema' => [
         'type' => 'object',
         'properties' => [
@@ -661,6 +1231,169 @@ class Meow_MWSEO_MCP {
       ]
     ];
 
+    // AI Visibility (Pro) — how brands/products are recommended by AI assistants.
+    $aiVisibility = $this->core->ai_visibility();
+    if ( $aiVisibility && $aiVisibility->is_enabled() ) {
+      $tools[] = [
+        'name' => 'mwseo_ai_visibility_brands',
+        'description' => 'List the brands or products tracked by AI Visibility: score (0-100), rank on each AI provider, number of mentions, sentiment and last scan.',
+        'category' => 'SEO Engine',
+        'accessLevel' => 'read',
+        'inputSchema' => [ 'type' => 'object' ]
+      ];
+
+      $tools[] = [
+        'name' => 'mwseo_ai_visibility_detail',
+        'description' => 'Get the AI Visibility detail of one brand: each question tested, whether each AI provider mentioned the brand and at what rank, the competitors named with it, and the trend over past scans.',
+        'category' => 'SEO Engine',
+        'accessLevel' => 'read',
+        'inputSchema' => [
+          'type' => 'object',
+          'properties' => [
+            'brand_id' => [
+              'type' => 'integer',
+              'description' => 'The tracked brand ID, from mwseo_ai_visibility_brands.'
+            ]
+          ],
+          'required' => [ 'brand_id' ]
+        ]
+      ];
+
+      $tools[] = [
+        'name' => 'mwseo_ai_visibility_suggest_questions',
+        'description' => 'Propose the questions worth testing for a brand or product, about its category and never naming the brand. Nothing is created.',
+        'category' => 'SEO Engine',
+        'accessLevel' => 'read',
+        'inputSchema' => [
+          'type' => 'object',
+          'properties' => [
+            'name' => [
+              'type' => 'string',
+              'description' => 'The brand or product name, e.g. "Media Cleaner".'
+            ],
+            'description' => [
+              'type' => 'string',
+              'description' => 'What the product does, in one or two sentences. This matters: the name alone rarely says what people would actually ask an assistant for.'
+            ],
+            'competitors' => [
+              'type' => 'array',
+              'items' => [ 'type' => 'string' ],
+              'description' => 'Known competing products, to steer the category framing.'
+            ]
+          ],
+          'required' => [ 'name' ]
+        ]
+      ];
+
+      $tools[] = [
+        'name' => 'mwseo_ai_visibility_add_brand',
+        'description' => 'Start tracking a brand or product in AI Visibility, with your questions or generated ones, and return its brand_id. It is not scanned: run mwseo_ai_visibility_scan next.',
+        'category' => 'SEO Engine',
+        'accessLevel' => 'write',
+        'inputSchema' => [
+          'type' => 'object',
+          'properties' => [
+            'name' => [
+              'type' => 'string',
+              'description' => 'The brand or product name, exactly as people would write it.'
+            ],
+            'url' => [
+              'type' => 'string',
+              'description' => 'The product page or site URL.'
+            ],
+            'description' => [
+              'type' => 'string',
+              'description' => 'What the product does, in one or two sentences. Used to generate the questions when none are given.'
+            ],
+            'competitors' => [
+              'type' => 'array',
+              'items' => [ 'type' => 'string' ],
+              'description' => 'Known competing products to watch for in the answers.'
+            ],
+            'questions' => [
+              'type' => 'array',
+              'items' => [ 'type' => 'string' ],
+              'description' => 'The questions to test, about the category rather than the brand. When omitted, a set is generated automatically.'
+            ]
+          ],
+          'required' => [ 'name' ]
+        ]
+      ];
+
+      $tools[] = [
+        'name' => 'mwseo_ai_visibility_scan',
+        'description' => 'Scan a tracked brand: ask every question to every configured AI provider and record whether the brand was recommended, at what rank and against whom. It costs money (one AI call per question per provider): the first call only reports the plan and the estimated cost, and nothing runs until you call again with confirm true. It runs in batches: pass back next_offset until remaining is 0.',
+        'category' => 'SEO Engine',
+        'accessLevel' => 'write',
+        'inputSchema' => [
+          'type' => 'object',
+          'properties' => [
+            'brand_id' => [
+              'type' => 'integer',
+              'description' => 'The tracked brand ID, from mwseo_ai_visibility_brands.'
+            ],
+            'confirm' => [
+              'type' => 'boolean',
+              'description' => 'Must be true to actually spend AI calls. Without it the tool only reports the plan and the estimated cost.',
+              'default' => false
+            ],
+            'batch' => [
+              'type' => 'string',
+              'description' => 'Continue an in-progress scan: the batch returned by the previous call. Omit to start a new scan.'
+            ],
+            'offset' => [
+              'type' => 'integer',
+              'description' => 'Continue an in-progress scan: the next_offset returned by the previous call.',
+              'default' => 0
+            ],
+            'max_units' => [
+              'type' => 'integer',
+              'description' => 'How many question-by-provider units to run in this call (1 to 20, default 6). Higher is faster but risks a request timeout.',
+              'default' => 6
+            ]
+          ],
+          'required' => [ 'brand_id' ]
+        ]
+      ];
+
+      $tools[] = [
+        'name' => 'mwseo_ai_visibility_delete_brand',
+        'description' => 'Stop tracking a brand and delete it for good with its scan history. The first call shows what would be deleted; call again with confirm true.',
+        'category' => 'SEO Engine',
+        'accessLevel' => 'write',
+        'inputSchema' => [
+          'type' => 'object',
+          'properties' => [
+            'brand_id' => [
+              'type' => 'integer',
+              'description' => 'The tracked brand ID, from mwseo_ai_visibility_brands.'
+            ],
+            'confirm' => [
+              'type' => 'boolean',
+              'description' => 'Must be true to actually delete. Without it the tool only reports what would be removed.',
+              'default' => false
+            ]
+          ],
+          'required' => [ 'brand_id' ]
+        ]
+      ];
+    }
+
+    // Hints for the assistant's own safety prompts: which tools only read, and which can do
+    // real damage. Derived here once, from each tool's access level, so a new tool gets them
+    // without anyone having to remember.
+    $destructive = [ 'mwseo_set_robots_txt', 'mwseo_ai_visibility_delete_brand' ];
+    foreach ( $tools as &$tool ) {
+      if ( strpos( $tool['name'] ?? '', 'mwseo_' ) !== 0 || isset( $tool['annotations'] ) ) {
+        continue;
+      }
+      $tool['annotations'] = [
+        'readOnlyHint' => ( $tool['accessLevel'] ?? '' ) === 'read',
+        'destructiveHint' => in_array( $tool['name'], $destructive, true ),
+      ];
+    }
+    unset( $tool );
+
     return $tools;
   }
   
@@ -669,7 +1402,29 @@ class Meow_MWSEO_MCP {
     if ( strpos( $tool, 'mwseo_' ) !== 0 ) {
       return $result;
     }
-    
+
+    // Accept common aliases for the post id. These tools use "post_id", while
+    // AI Engine's wp_* post tools use the WordPress-native "ID". Agents hopping
+    // between suites guess the wrong spelling; mirror the variants so either
+    // works. post_id is the only post identifier here, so this is safe.
+    if ( is_array( $args ) ) {
+      $idAliases = [ 'post_id', 'ID', 'id' ];
+      $primaryId = null;
+      foreach ( $idAliases as $k ) {
+        if ( isset( $args[ $k ] ) && $args[ $k ] !== '' ) {
+          $primaryId = $args[ $k ];
+          break;
+        }
+      }
+      if ( $primaryId !== null ) {
+        foreach ( $idAliases as $k ) {
+          if ( !isset( $args[ $k ] ) || $args[ $k ] === '' ) {
+            $args[ $k ] = $primaryId;
+          }
+        }
+      }
+    }
+
     // Ensure API is initialized
     if ( !$this->api ) {
       return [ 'success' => false, 'error' => 'SEO Engine API not initialized' ];
@@ -796,6 +1551,42 @@ class Meow_MWSEO_MCP {
             return [ 'success' => false, 'error' => 'Invalid metric. Must be "summary" or "top_posts".' ];
           }
 
+        case 'mwseo_get_post_analytics':
+          if ( empty( $args['post_id'] ) ) {
+            return [ 'success' => false, 'error' => 'post_id parameter is required.' ];
+          }
+
+          $post_id = (int) $args['post_id'];
+          $post = get_post( $post_id );
+          if ( !$post ) {
+            return [ 'success' => false, 'error' => 'Post not found with ID ' . $post_id . '.' ];
+          }
+
+          $permalink = get_permalink( $post_id );
+          $page_path = wp_parse_url( $permalink, PHP_URL_PATH ) ?: '/';
+          $start_date = $args['start_date'] ?? null;
+          $end_date = $args['end_date'] ?? null;
+
+          $data = $this->core->get_post_analytics( $post_id, $page_path, $start_date, $end_date );
+
+          if ( empty( $data ) ) {
+            return [
+              'success' => true,
+              'data' => [
+                'post_id' => $post_id,
+                'post_title' => $post->post_title,
+                'post_url' => $permalink,
+                'message' => 'No analytics data found for this post in the selected date range.'
+              ]
+            ];
+          }
+
+          $data['post_id'] = $post_id;
+          $data['post_title'] = $post->post_title;
+          $data['post_url'] = $permalink;
+
+          return [ 'success' => true, 'data' => $data ];
+
         case 'mwseo_get_analytics_top_countries':
           // Use source-agnostic method (respects Display Source setting)
           $top_posts = $this->core->get_top_posts( [] );
@@ -858,12 +1649,29 @@ class Meow_MWSEO_MCP {
           }
           return [ 'success' => false, 'error' => 'Post not found' ];
           
-        case 'mwseo_bulk_seo_scan':
+        case 'mwseo_bulk_seo_scan': {
+          // Bulk runs QUICK scans: sub-second each, they refresh the failing-test counts after
+          // content fixes (the actual bulk use case) and preserve existing AI results. Full AI
+          // analysis takes seconds per post and times out in bulk, so it stays per-post via
+          // mwseo_do_seo_scan. The batch is capped and the rest handed back explicitly instead
+          // of timing out halfway with no explanation.
+          $requested = array_values( array_map( 'intval', (array) $args['post_ids'] ) );
+          $batch = array_slice( $requested, 0, 20 );
+          $skipped = array_slice( $requested, 20 );
           $results = [];
-          foreach ( $args['post_ids'] as $post_id ) {
-            $results[$post_id] = $this->api->do_seo_scan( $post_id );
+          foreach ( $batch as $post_id ) {
+            $post = get_post( $post_id );
+            $results[$post_id] = $post
+              ? $this->core->calculate_seo_score( $post, 'quick' )
+              : [ 'success' => false, 'message' => 'Post not found.' ];
           }
-          return [ 'success' => true, 'data' => $results ];
+          $response = [ 'success' => true, 'mode' => 'quick', 'data' => $results ];
+          if ( !empty( $skipped ) ) {
+            $response['skipped'] = $skipped;
+            $response['note'] = 'Only 20 posts are scanned per call to stay within HTTP timeouts. Call again with the skipped IDs. For a full AI re-analysis of one post, use mwseo_do_seo_scan.';
+          }
+          return $response;
+        }
           
         // Advanced SEO Tools
         case 'mwseo_get_posts_by_score_range':
@@ -914,18 +1722,84 @@ class Meow_MWSEO_MCP {
           }
           
           return [ 'success' => true, 'data' => $results ];
-          
-        case 'mwseo_search_posts':
-          $query_args = [
-            's' => $args['search_term'],
-            'post_type' => !empty($args['post_type']) ? $args['post_type'] : ['post', 'page'],
-            'posts_per_page' => $args['limit'] ?? 20
-          ];
-          
-          $posts = get_posts( $query_args );
+
+        case 'mwseo_get_posts_needing_seo':
+          // Find posts where the EFFECTIVE SEO (custom or auto-generated) has actual problems
+          $post_type = !empty( $args['post_type'] ) ? $args['post_type'] : ['post', 'page'];
+          $issue_type = $args['issue_type'] ?? 'any';
+          $limit = $args['limit'] ?? 50;
+
           $results = [];
-          
-          foreach ( $posts as $post ) {
+          // Every post has to be evaluated to know whether it has an issue, so this walks
+          // the whole site in chunks and stops as soon as $limit matches are collected.
+          foreach ( $this->each_post( [ 'post_type' => $post_type, 'post_status' => 'publish' ] ) as $post ) {
+            $seo_eval = $this->evaluate_effective_seo( $post );
+
+            // Filter by issue type
+            $has_relevant_issue = false;
+            if ( $issue_type === 'title' && !empty( $seo_eval['title_issues'] ) ) {
+              $has_relevant_issue = true;
+            } elseif ( $issue_type === 'description' && !empty( $seo_eval['description_issues'] ) ) {
+              $has_relevant_issue = true;
+            } elseif ( $issue_type === 'any' && $seo_eval['needs_attention'] ) {
+              $has_relevant_issue = true;
+            }
+
+            if ( $has_relevant_issue ) {
+              $results[] = [
+                'post_id' => $post->ID,
+                'post_title' => $post->post_title,
+                'post_type' => $post->post_type,
+                'permalink' => get_permalink( $post->ID ),
+                'effective_title' => $seo_eval['effective_title'],
+                'effective_description' => $seo_eval['effective_description'],
+                'title_display_width' => $seo_eval['title_display_width'],
+                'description_display_width' => $seo_eval['description_display_width'],
+                'title_issues' => $seo_eval['title_issues'],
+                'description_issues' => $seo_eval['description_issues'],
+                'has_custom_title' => $seo_eval['has_custom_title'],
+                'has_custom_description' => $seo_eval['has_custom_description']
+              ];
+
+              if ( count( $results ) >= $limit ) {
+                break;
+              }
+            }
+          }
+
+          return [ 'success' => true, 'data' => $results ];
+
+        case 'mwseo_search_posts':
+          // Empty search_term silently returned recent posts via get_posts('s'=>'').
+          // Validate input and run a direct LIKE query for predictable matching.
+          $search_term = isset( $args['search_term'] ) ? trim( (string) $args['search_term'] ) : '';
+          if ( $search_term === '' ) {
+            return [ 'success' => false, 'error' => 'search_term is required and cannot be empty' ];
+          }
+
+          $limit = isset( $args['limit'] ) ? max( 1, min( 100, (int) $args['limit'] ) ) : 20;
+          $post_types = !empty( $args['post_type'] ) ? (array) $args['post_type'] : [ 'post', 'page' ];
+
+          global $wpdb;
+          $like = '%' . $wpdb->esc_like( $search_term ) . '%';
+          $type_placeholders = implode( ',', array_fill( 0, count( $post_types ), '%s' ) );
+
+          $sql = "SELECT ID FROM {$wpdb->posts}
+            WHERE post_status = 'publish'
+              AND post_type IN ($type_placeholders)
+              AND ( post_title LIKE %s OR post_content LIKE %s OR post_excerpt LIKE %s )
+            ORDER BY
+              CASE WHEN post_title LIKE %s THEN 0 ELSE 1 END,
+              post_date DESC
+            LIMIT %d";
+
+          $params = array_merge( $post_types, [ $like, $like, $like, $like, $limit ] );
+          $post_ids = $wpdb->get_col( $wpdb->prepare( $sql, $params ) );
+
+          $results = [];
+          foreach ( $post_ids as $post_id ) {
+            $post = get_post( $post_id );
+            if ( !$post ) continue;
             $results[] = [
               'post_id' => $post->ID,
               'post_title' => $post->post_title,
@@ -934,7 +1808,7 @@ class Meow_MWSEO_MCP {
               'seo_score' => get_post_meta( $post->ID, '_mwseo_score', true ) ?: null
             ];
           }
-          
+
           return [ 'success' => true, 'data' => $results ];
           
         case 'mwseo_get_recent_posts':
@@ -947,16 +1821,14 @@ class Meow_MWSEO_MCP {
           
           $query_args = [
             'post_type' => $args['post_type'] ?? 'post',
-            'posts_per_page' => -1,
             'date_query' => $date_query,
             'orderby' => 'date',
             'order' => 'DESC'
           ];
-          
-          $posts = get_posts( $query_args );
+
           $results = [];
-          
-          foreach ( $posts as $post ) {
+
+          foreach ( $this->each_post( $query_args ) as $post ) {
             $results[] = [
               'post_id' => $post->ID,
               'post_title' => $post->post_title,
@@ -994,44 +1866,57 @@ class Meow_MWSEO_MCP {
           return [ 'success' => true, 'data' => $urls ];
           
         case 'mwseo_check_duplicate_titles':
-          $all_titles = [];
-          $duplicates = [];
-          
-          $posts = get_posts( [
-            'post_type' => ['post', 'page'],
-            'posts_per_page' => -1,
-            'post_status' => 'publish'
-          ] );
-          
-          foreach ( $posts as $post ) {
+          // Compare the title that is actually rendered: the custom SEO title, else the post
+          // title (the " | Site Name" suffix is the same for every post, so it's left out).
+          $groups = [];
+          $post_types = array_diff( $this->core->get_post_types(), [ 'attachment' ] );
+          foreach ( $this->each_post( [ 'post_type' => $post_types, 'post_status' => 'publish' ] ) as $post ) {
             $seo_title = get_post_meta( $post->ID, $this->core->meta_key_seo_title, true );
-            if ( $seo_title ) {
-              if ( isset( $all_titles[$seo_title] ) ) {
-                if ( !isset( $duplicates[$seo_title] ) ) {
-                  $duplicates[$seo_title] = [ $all_titles[$seo_title] ];
-                }
-                $duplicates[$seo_title][] = [
-                  'post_id' => $post->ID,
-                  'post_title' => $post->post_title,
-                  'permalink' => get_permalink( $post->ID )
-                ];
-              } else {
-                $all_titles[$seo_title] = [
-                  'post_id' => $post->ID,
-                  'post_title' => $post->post_title,
-                  'permalink' => get_permalink( $post->ID )
-                ];
-              }
+            $source = empty( $seo_title ) ? 'post_title' : 'seo_title';
+            $title = $source === 'seo_title' ? $seo_title : get_the_title( $post );
+            $title = trim( html_entity_decode( wp_strip_all_tags( $title ), ENT_QUOTES, 'UTF-8' ) );
+            $key = $this->normalize_title( $title );
+            if ( $key === '' ) {
+              continue;
             }
+            $groups[$key][] = [
+              'post_id' => $post->ID,
+              'post_type' => $post->post_type,
+              'title' => $title,
+              'source' => $source
+            ];
           }
-          
+
+          $duplicates = [];
+          foreach ( $groups as $posts ) {
+            if ( count( $posts ) < 2 ) {
+              continue;
+            }
+            $titles = array_unique( array_column( $posts, 'title' ) );
+            foreach ( $posts as &$entry ) {
+              $entry['permalink'] = get_permalink( $entry['post_id'] );
+            }
+            unset( $entry );
+            $duplicates[] = [
+              'title' => $posts[0]['title'],
+              'match' => count( $titles ) === 1 ? 'exact' : 'similar',
+              'count' => count( $posts ),
+              'posts' => $posts
+            ];
+          }
+          usort( $duplicates, function ( $a, $b ) {
+            return $b['count'] - $a['count'];
+          } );
+
           return [ 'success' => true, 'data' => $duplicates ];
-          
+
         case 'mwseo_get_seo_statistics':
           $stats = [
             'total_posts' => 0,
+            // Custom SEO counts (for backward compatibility)
             'posts_with_seo_title' => 0,
             'posts_with_seo_excerpt' => 0,
+            // Scoring stats
             'posts_with_score' => 0,
             'average_score' => 0,
             'score_distribution' => [
@@ -1040,27 +1925,34 @@ class Meow_MWSEO_MCP {
               'C' => 0,
               'D' => 0,
               'F' => 0
-            ]
+            ],
+            // NEW: Actual issue counts (these are what matter for prioritization)
+            'posts_with_title_issues' => 0,
+            'posts_with_description_issues' => 0,
+            'posts_needing_attention' => 0
           ];
-
-          $posts = get_posts( [
-            'post_type' => ['post', 'page'],
-            'posts_per_page' => -1,
-            'post_status' => 'publish'
-          ] );
 
           $total_score = 0;
           $scored_posts = 0;
 
-          foreach ( $posts as $post ) {
+          foreach ( $this->each_post( [ 'post_type' => ['post', 'page'], 'post_status' => 'publish' ] ) as $post ) {
             $stats['total_posts']++;
 
-            if ( get_post_meta( $post->ID, $this->core->meta_key_seo_title, true ) ) {
+            $seo_eval = $this->evaluate_effective_seo( $post );
+            if ( $seo_eval['has_custom_title'] ) {
               $stats['posts_with_seo_title']++;
             }
-
-            if ( get_post_meta( $post->ID, $this->core->meta_key_seo_excerpt, true ) ) {
+            if ( $seo_eval['has_custom_description'] ) {
               $stats['posts_with_seo_excerpt']++;
+            }
+            if ( !empty( $seo_eval['title_issues'] ) ) {
+              $stats['posts_with_title_issues']++;
+            }
+            if ( !empty( $seo_eval['description_issues'] ) ) {
+              $stats['posts_with_description_issues']++;
+            }
+            if ( $seo_eval['needs_attention'] ) {
+              $stats['posts_needing_attention']++;
             }
 
             $score = get_post_meta( $post->ID, '_mwseo_score', true );
@@ -1082,8 +1974,12 @@ class Meow_MWSEO_MCP {
             $stats['average_score'] = round( $total_score / $scored_posts, 1 );
           }
 
-          $stats['seo_title_coverage'] = round( ( $stats['posts_with_seo_title'] / $stats['total_posts'] ) * 100, 1 );
-          $stats['seo_excerpt_coverage'] = round( ( $stats['posts_with_seo_excerpt'] / $stats['total_posts'] ) * 100, 1 );
+          // Rates (renamed from "coverage" for clarity - low rate is fine if auto-generated SEO is good)
+          $stats['custom_title_rate'] = $stats['total_posts'] > 0 ? round( ( $stats['posts_with_seo_title'] / $stats['total_posts'] ) * 100, 1 ) : 0;
+          $stats['custom_excerpt_rate'] = $stats['total_posts'] > 0 ? round( ( $stats['posts_with_seo_excerpt'] / $stats['total_posts'] ) * 100, 1 ) : 0;
+          // Keep old names for backward compatibility
+          $stats['seo_title_coverage'] = $stats['custom_title_rate'];
+          $stats['seo_excerpt_coverage'] = $stats['custom_excerpt_rate'];
 
           return [ 'success' => true, 'data' => $stats ];
 
@@ -1134,6 +2030,7 @@ class Meow_MWSEO_MCP {
             'end_date' => $args['end_date'] ?? null,
             'post_id' => $args['post_id'] ?? null,
             'bot_name' => $args['bot_name'] ?? null,
+            'bot_type' => $args['bot_type'] ?? null,
             'group_by' => $args['group_by'] ?? null,
             'metric' => $args['metric'] ?? 'visits'
           );
@@ -1192,45 +2089,749 @@ class Meow_MWSEO_MCP {
 
         // Magic Fix / Issues
         case 'mwseo_get_issues':
-          $post = get_post( $args['post_id'] );
-          if ( !$post ) {
-            return [ 'success' => false, 'error' => 'Post not found' ];
-          }
+          // Per-post mode
+          if ( !empty( $args['post_id'] ) ) {
+            $post = get_post( $args['post_id'] );
+            if ( !$post ) {
+              return [ 'success' => false, 'error' => 'Post not found' ];
+            }
 
-          // Get the full analysis data
-          $analysis = get_post_meta( $post->ID, '_mwseo_analysis', true );
-          $codes = get_post_meta( $post->ID, '_mwseo_codes', true );
+            $analysis = get_post_meta( $post->ID, '_mwseo_analysis', true );
+            $codes = get_post_meta( $post->ID, '_mwseo_codes', true );
 
-          if ( !$analysis || !isset( $analysis['tests'] ) ) {
+            if ( !$analysis || !isset( $analysis['tests'] ) ) {
+              return [
+                'success' => false,
+                'error' => 'No analysis found for this post. Run mwseo_do_seo_scan first.'
+              ];
+            }
+
+            $issues = [];
+            foreach ( $analysis['tests'] as $test_name => $score ) {
+              if ( $score === 'NA' ) continue;
+              if ( $score < 70 ) {
+                $issues[] = [
+                  'test' => $test_name,
+                  'score' => $score,
+                  'severity' => $score < 40 ? 'high' : 'medium'
+                ];
+              }
+            }
+
             return [
-              'success' => false,
-              'error' => 'No analysis found for this post. Run mwseo_do_seo_scan first.'
+              'success' => true,
+              'data' => [
+                'post_id' => $post->ID,
+                'overall_score' => $analysis['overall'] ?? 0,
+                'issues' => $issues,
+                'codes' => $codes ?: []
+              ]
             ];
           }
 
-          // Build issues list
-          $issues = [];
-          foreach ( $analysis['tests'] as $test_name => $score ) {
-            if ( $score === 'NA' ) continue;
+          // Site-wide aggregate mode — delegate to the shared aggregator so the
+          // MCP tool and the /aggregate_issues REST endpoint never drift apart.
+          global $mwseo_score;
+          if ( !$mwseo_score ) {
+            return [ 'success' => false, 'error' => 'Score module not initialized.' ];
+          }
 
-            if ( $score < 70 ) {
-              $issues[] = [
-                'test' => $test_name,
-                'score' => $score,
-                'severity' => $score < 40 ? 'high' : ( $score < 70 ? 'medium' : 'low' )
-              ];
+          $data = $mwseo_score->aggregate_issues( [
+            'sample_size' => isset( $args['sample_size'] ) ? (int) $args['sample_size'] : 5000,
+            'post_type'   => !empty( $args['post_type'] ) ? (array) $args['post_type'] : null,
+          ] );
+
+          return [ 'success' => true, 'data' => $data ];
+
+        case 'mwseo_get_orphan_pages':
+          $post_type = !empty( $args['post_type'] ) ? (array) $args['post_type'] : [ 'post' ];
+          $lang = isset( $args['lang'] ) ? (string) $args['lang'] : '';
+          $created_after = isset( $args['created_after'] ) ? (string) $args['created_after'] : '';
+          $min_word_count = isset( $args['min_word_count'] ) ? max( 0, (int) $args['min_word_count'] ) : 300;
+          $limit = isset( $args['limit'] ) ? max( 1, min( 500, (int) $args['limit'] ) ) : 50;
+          $scan_limit = 2000;
+
+          $query_args = [
+            'post_type' => $post_type,
+            'post_status' => 'publish',
+            'posts_per_page' => $scan_limit,
+            'orderby' => 'date',
+            'order' => 'DESC',
+          ];
+          if ( $created_after !== '' ) {
+            $query_args['date_query'] = [ [ 'after' => $created_after, 'inclusive' => true ] ];
+          }
+          $query_args = $this->core->apply_language_filter( $query_args, $lang );
+
+          $candidates = get_posts( $query_args );
+          $orphans = [];
+          $scanned = 0;
+          $page_list_ids = $this->core->get_page_list_linked_ids();
+
+          global $wpdb;
+          foreach ( $candidates as $candidate ) {
+            $scanned++;
+
+            $stripped = strip_tags( $candidate->post_content );
+            $word_count = str_word_count( $stripped );
+            if ( $word_count === 0 && mb_strlen( $stripped ) > 0 ) {
+              // CJK / non-Latin fallback: rough proxy via character count.
+              $word_count = (int) ( mb_strlen( $stripped ) / 2 );
             }
+            if ( $word_count < $min_word_count ) continue;
+
+            // Approximate inbound count via slug substring match. Over-counts
+            // mentions vs. real links, which means we may miss some orphans
+            // (false negatives) — the safer error direction than false positives.
+            if ( empty( $candidate->post_name ) ) continue;
+            if ( in_array( (int) $candidate->ID, $page_list_ids, true ) ) continue;
+            $like_slug = '%' . $wpdb->esc_like( '/' . $candidate->post_name . '/' ) . '%';
+            $inbound = (int) $wpdb->get_var( $wpdb->prepare(
+              "SELECT COUNT(*) FROM {$wpdb->posts}
+                WHERE post_status = 'publish' AND ID != %d AND post_content LIKE %s",
+              $candidate->ID, $like_slug
+            ) );
+
+            if ( $inbound > 0 ) continue;
+
+            $orphans[] = [
+              'post_id' => $candidate->ID,
+              'post_title' => $candidate->post_title,
+              'permalink' => get_permalink( $candidate ),
+              'post_type' => $candidate->post_type,
+              'post_date' => $candidate->post_date,
+              'word_count' => $word_count,
+            ];
+          }
+
+          usort( $orphans, function( $a, $b ) { return $b['word_count'] - $a['word_count']; } );
+          $orphans = array_slice( $orphans, 0, $limit );
+
+          return [
+            'success' => true,
+            'data' => [
+              'scanned' => $scanned,
+              'scan_limit' => $scan_limit,
+              'truncated' => $scanned >= $scan_limit,
+              'orphans' => $orphans,
+            ]
+          ];
+
+        case 'mwseo_suggest_internal_links':
+          if ( !$this->core->pro || !$this->core->pro->magic_fix ) {
+            return [ 'success' => false, 'error' => 'Magic Fix is not available (Pro required).' ];
+          }
+
+          // Resolve to a post-like object: either a real WP_Post or a pseudo-post for drafts.
+          $is_draft = false;
+          if ( !empty( $args['post_id'] ) ) {
+            $post = get_post( $args['post_id'] );
+            if ( !$post ) {
+              return [ 'success' => false, 'error' => 'Post not found' ];
+            }
+          } else if ( !empty( $args['draft_content'] ) && is_array( $args['draft_content'] ) ) {
+            $draft = $args['draft_content'];
+            if ( empty( $draft['title'] ) || empty( $draft['content'] ) ) {
+              return [ 'success' => false, 'error' => 'draft_content requires both title and content.' ];
+            }
+            // Pseudo-post: ID=0 makes step2 skip category/tag lookups and fall through to
+            // pure keyword search, which is the right behavior for an unpublished draft.
+            $post = new stdClass();
+            $post->ID = 0;
+            $post->post_title = (string) $draft['title'];
+            $post->post_content = (string) $draft['content'];
+            $post->post_excerpt = '';
+            $post->post_type = !empty( $draft['post_type'] ) ? (string) $draft['post_type'] : 'post';
+            $is_draft = true;
+          } else {
+            return [ 'success' => false, 'error' => 'Either post_id or draft_content is required.' ];
+          }
+
+          $max_candidates = isset( $args['max_candidates'] ) ? max( 1, min( 10, (int) $args['max_candidates'] ) ) : 10;
+          $magic = $this->core->pro->magic_fix;
+
+          // Steps 1-3 only. Step 4 (placement generation) is sequential AI calls
+          // that easily blow past MCP timeouts; call mwseo_generate_internal_link_placements
+          // per chosen target instead.
+          $keywords = $magic->internal_links_step1( $post );
+          $candidates = $magic->internal_links_step2( $post, $keywords );
+          $selected_ids = $magic->internal_links_step3( $post, $candidates );
+
+          $suggestions = [];
+          $processed = 0;
+          foreach ( $selected_ids as $target_id ) {
+            if ( $processed >= $max_candidates ) break;
+
+            $target_post = get_post( (int) $target_id );
+            if ( !$target_post ) continue;
+
+            $context = $magic->extract_candidate_context( $target_post, $keywords );
+
+            $suggestions[] = [
+              'post_id' => $target_post->ID,
+              'post_title' => $target_post->post_title,
+              'post_url' => get_permalink( $target_post ),
+              'context_excerpt' => $context,
+            ];
+            $processed++;
           }
 
           return [
             'success' => true,
             'data' => [
-              'post_id' => $post->ID,
-              'overall_score' => $analysis['overall'] ?? 0,
-              'issues' => $issues,
-              'codes' => $codes ?: []
+              'mode' => $is_draft ? 'draft' : 'post',
+              'keywords' => $keywords,
+              'candidates_considered' => count( $candidates ),
+              'suggestions' => $suggestions,
+              'next_step' => 'For each promising candidate, call mwseo_generate_internal_link_placements with target_post_id=<candidate post_id> to get placement suggestions.'
             ]
           ];
+
+        case 'mwseo_suggest_seo_title': {
+          if ( empty( $args['post_id'] ) ) {
+            return [ 'success' => false, 'error' => 'post_id is required.' ];
+          }
+          $post = get_post( (int) $args['post_id'] );
+          if ( !$post ) {
+            return [ 'success' => false, 'error' => 'Post not found.' ];
+          }
+          global $mwai;
+          if ( !$mwai ) {
+            return [ 'success' => false, 'error' => 'AI Engine is not available.' ];
+          }
+
+          $count = isset( $args['count'] ) ? max( 1, min( 10, (int) $args['count'] ) ) : 3;
+          $target_query = !empty( $args['target_query'] ) ? trim( (string) $args['target_query'] ) : '';
+          $current_title = get_post_meta( $post->ID, $this->core->meta_key_seo_title, true ) ?: $post->post_title;
+          $language = $this->core->get_post_language_name( $post->ID );
+          $excerpt = wp_trim_words( strip_tags( $post->post_content ), 60 );
+
+          $query_line = $target_query !== ''
+            ? sprintf( 'The page should rank for: "%s". Include this phrasing naturally where it fits.', $target_query )
+            : '';
+
+          $prompt = sprintf(
+            "Write %d distinct, compelling SEO title candidates for the post below. Titles must:\n" .
+            "- Be 30 to 70 characters\n" .
+            "- Be specific and click-worthy (no clickbait, no all-caps)\n" .
+            "- Avoid emoji and trailing punctuation\n" .
+            "%s\n" .
+            "\nCurrent title: %s\nPost content sample: %s\n\nReturn ONLY a JSON array of strings, nothing else.",
+            $count, $query_line, $current_title, $excerpt
+          );
+          $prompt = sprintf( '<instructions>Reply ONLY with a JSON array of %d title strings in %s. No other text, no markdown fences. %s</instructions> <prompt>%s</prompt>', $count, $language, Meow_MWSEO_Modules_Suggestions::STYLE_RULE, $prompt );
+
+          $raw = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo' ] );
+          $raw = trim( (string) $raw );
+          $raw = preg_replace( '/^```(json)?\s*/m', '', $raw );
+          $raw = preg_replace( '/```\s*$/m', '', $raw );
+          $candidates = json_decode( trim( $raw ), true );
+          if ( !is_array( $candidates ) ) {
+            return [ 'success' => false, 'error' => 'AI returned an unparseable response.', '_raw' => substr( $raw, 0, 200 ) ];
+          }
+          $candidates = array_values( array_filter( array_map( 'trim', array_map( 'strval', $candidates ) ) ) );
+          $candidates = array_slice( $candidates, 0, $count );
+
+          return [
+            'success' => true,
+            'data' => [
+              'post_id' => $post->ID,
+              'current_title' => $current_title,
+              'candidates' => $candidates,
+              'next_step' => sprintf( 'Pick a candidate and apply it with mwseo_set_seo_title post_id=%d title="<chosen>".', $post->ID )
+            ]
+          ];
+        }
+
+        case 'mwseo_suggest_seo_excerpt': {
+          if ( empty( $args['post_id'] ) ) {
+            return [ 'success' => false, 'error' => 'post_id is required.' ];
+          }
+          $post = get_post( (int) $args['post_id'] );
+          if ( !$post ) {
+            return [ 'success' => false, 'error' => 'Post not found.' ];
+          }
+          global $mwai;
+          if ( !$mwai ) {
+            return [ 'success' => false, 'error' => 'AI Engine is not available.' ];
+          }
+
+          $count = isset( $args['count'] ) ? max( 1, min( 10, (int) $args['count'] ) ) : 3;
+          $target_query = !empty( $args['target_query'] ) ? trim( (string) $args['target_query'] ) : '';
+          $current_excerpt = get_post_meta( $post->ID, $this->core->meta_key_seo_excerpt, true ) ?: $post->post_excerpt;
+          $language = $this->core->get_post_language_name( $post->ID );
+          $content_sample = wp_trim_words( strip_tags( $post->post_content ), 120 );
+
+          $query_line = $target_query !== ''
+            ? sprintf( 'The page should rank for: "%s". Include this phrasing naturally where it fits.', $target_query )
+            : '';
+
+          $prompt = sprintf(
+            "Write %d distinct meta description candidates for the post below. Each must:\n" .
+            "- Be 120 to 155 characters\n" .
+            "- Summarize the page's actual value and invite the click (no clickbait, no all-caps)\n" .
+            "- Avoid emoji and quotation marks\n" .
+            "%s\n" .
+            "\nPost title: %s\nCurrent meta description: %s\nPost content sample: %s\n\nReturn ONLY a JSON array of strings, nothing else.",
+            $count, $query_line, $post->post_title, ( $current_excerpt ?: '(none)' ), $content_sample
+          );
+          $prompt = sprintf( '<instructions>Reply ONLY with a JSON array of %d meta description strings in %s. No other text, no markdown fences. %s</instructions> <prompt>%s</prompt>', $count, $language, Meow_MWSEO_Modules_Suggestions::STYLE_RULE, $prompt );
+
+          $raw = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo' ] );
+          $raw = trim( (string) $raw );
+          $raw = preg_replace( '/^```(json)?\s*/m', '', $raw );
+          $raw = preg_replace( '/```\s*$/m', '', $raw );
+          $candidates = json_decode( trim( $raw ), true );
+          if ( !is_array( $candidates ) ) {
+            return [ 'success' => false, 'error' => 'AI returned an unparseable response.', '_raw' => substr( $raw, 0, 200 ) ];
+          }
+          $candidates = array_values( array_filter( array_map( 'trim', array_map( 'strval', $candidates ) ) ) );
+          $candidates = array_slice( $candidates, 0, $count );
+
+          return [
+            'success' => true,
+            'data' => [
+              'post_id' => $post->ID,
+              'current_excerpt' => $current_excerpt,
+              'candidates' => $candidates,
+              'next_step' => sprintf( 'Pick a candidate and apply it with mwseo_set_seo_excerpt post_id=%d excerpt="<chosen>".', $post->ID )
+            ]
+          ];
+        }
+
+        case 'mwseo_generate_internal_link_placements':
+          if ( !$this->core->pro || !$this->core->pro->magic_fix ) {
+            return [ 'success' => false, 'error' => 'Magic Fix is not available (Pro required).' ];
+          }
+          if ( empty( $args['target_post_id'] ) ) {
+            return [ 'success' => false, 'error' => 'target_post_id is required.' ];
+          }
+          $target_post = get_post( (int) $args['target_post_id'] );
+          if ( !$target_post ) {
+            return [ 'success' => false, 'error' => 'Target post not found.' ];
+          }
+
+          // Resolve source: real post or draft pseudo-post
+          if ( !empty( $args['post_id'] ) ) {
+            $source = get_post( $args['post_id'] );
+            if ( !$source ) {
+              return [ 'success' => false, 'error' => 'Source post not found.' ];
+            }
+          } else if ( !empty( $args['draft_content'] ) && is_array( $args['draft_content'] ) ) {
+            $draft = $args['draft_content'];
+            if ( empty( $draft['title'] ) || empty( $draft['content'] ) ) {
+              return [ 'success' => false, 'error' => 'draft_content requires both title and content.' ];
+            }
+            $source = new stdClass();
+            $source->ID = 0;
+            $source->post_title = (string) $draft['title'];
+            $source->post_content = (string) $draft['content'];
+            $source->post_excerpt = '';
+            $source->post_type = !empty( $draft['post_type'] ) ? (string) $draft['post_type'] : 'post';
+          } else {
+            return [ 'success' => false, 'error' => 'Either post_id or draft_content is required.' ];
+          }
+
+          $result = $this->core->pro->magic_fix->internal_links_step4( $source, $target_post );
+          return [
+            'success' => true,
+            'data' => is_array( $result ) ? $result : [
+              'post_id' => $target_post->ID,
+              'post_title' => $target_post->post_title,
+              'post_url' => get_permalink( $target_post ),
+              'options' => [],
+              'note' => 'No natural placement found.'
+            ]
+          ];
+
+        // Google Search Console (Pro)
+        case 'mwseo_gsc_status': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          $gsc = $this->core->pro->search_console;
+          $client_id = $this->core->get_option( 'google_analytics_client_id', '' );
+          $client_secret = $this->core->get_option( 'google_analytics_client_secret', '' );
+
+          if ( empty( $client_id ) || empty( $client_secret ) ) {
+            return [
+              'success' => true,
+              'connected' => false,
+              'summary' => '⚠️ Google OAuth credentials are not configured. Set google_analytics_client_id and google_analytics_client_secret in Settings. Those credentials are shared with Google Search Console.',
+              'next_step' => 'Open Settings → Analytics → set Client ID and Client Secret from your Google Cloud Console OAuth client.'
+            ];
+          }
+
+          if ( !$gsc->is_authenticated() ) {
+            return [
+              'success' => true,
+              'connected' => false,
+              'summary' => '⚠️ Not yet connected to Google Search Console. Open the authorization URL below in a browser, sign in, and authorize.',
+              'auth_url' => $gsc->get_auth_url(),
+              'next_step' => 'Open auth_url in a browser, authorize, then call mwseo_gsc_status again.'
+            ];
+          }
+
+          $properties = $gsc->list_properties();
+          $current_property = $gsc->get_property();
+
+          if ( empty( $current_property ) ) {
+            $suggestion = !empty( $properties ) ? $properties[0]['site_url'] : null;
+            $summary = $suggestion
+              ? sprintf( '🟡 Connected, but no property selected yet. Suggested: %s. Call mwseo_gsc_set_property to choose.', $suggestion )
+              : '🟡 Connected, but no verified properties were returned by Google. Make sure your Google account owns at least one verified Search Console property.';
+            return [
+              'success' => true,
+              'connected' => true,
+              'property' => null,
+              'available_properties' => $properties ?: [],
+              'summary' => $summary,
+              'next_step' => $suggestion ? "Call mwseo_gsc_set_property with property=\"$suggestion\"." : null
+            ];
+          }
+
+          return [
+            'success' => true,
+            'connected' => true,
+            'property' => $current_property,
+            'available_properties' => $properties ?: [],
+            'summary' => sprintf( '✅ Connected to %s. Run mwseo_gsc_quick_wins for ranked opportunities, mwseo_gsc_top_pages or mwseo_gsc_top_queries for exploration, or mwseo_gsc_post_pulse on any post_id.', $current_property )
+          ];
+        }
+
+        case 'mwseo_gsc_set_property': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          if ( empty( $args['property'] ) ) {
+            return [ 'success' => false, 'error' => 'property is required.' ];
+          }
+          $this->core->pro->search_console->set_property( (string) $args['property'] );
+          return [
+            'success' => true,
+            'property' => (string) $args['property'],
+            'summary' => sprintf( '✅ Active property set to %s.', $args['property'] )
+          ];
+        }
+
+        case 'mwseo_gsc_quick_wins': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          $gsc = $this->core->pro->search_console;
+          if ( !$gsc->is_authenticated() || ( !$gsc->get_property() && empty( $args['property'] ) ) ) {
+            return [ 'success' => false, 'error' => 'Not connected to Google Search Console, or no property set. Run mwseo_gsc_status first, or pass a property argument.' ];
+          }
+          return $gsc->get_quick_wins( $args );
+        }
+
+        case 'mwseo_gsc_ai_overview_suspects': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          $gsc = $this->core->pro->search_console;
+          if ( !$gsc->is_authenticated() || ( !$gsc->get_property() && empty( $args['property'] ) ) ) {
+            return [ 'success' => false, 'error' => 'Not connected to Google Search Console, or no property set. Run mwseo_gsc_status first, or pass a property argument.' ];
+          }
+          return $gsc->get_ai_overview_suspects( $args );
+        }
+
+        case 'mwseo_gsc_site_pulse': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          $gsc = $this->core->pro->search_console;
+          if ( !$gsc->is_authenticated() || ( !$gsc->get_property() && empty( $args['property'] ) ) ) {
+            return [ 'success' => false, 'error' => 'Not connected to Google Search Console, or no property set. Run mwseo_gsc_status first, or pass a property argument.' ];
+          }
+          return [ 'success' => true, 'data' => $gsc->get_summary( $args ) ];
+        }
+
+        case 'mwseo_gsc_weekly_digest': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          $gsc = $this->core->pro->search_console;
+          if ( !$gsc->is_authenticated() || ( !$gsc->get_property() && empty( $args['property'] ) ) ) {
+            return [ 'success' => false, 'error' => 'Not connected to Google Search Console, or no property set. Run mwseo_gsc_status first, or pass a property argument.' ];
+          }
+          return $gsc->get_weekly_digest( $args );
+        }
+
+        case 'mwseo_gsc_post_pulse': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          if ( empty( $args['post_id'] ) ) {
+            return [ 'success' => false, 'error' => 'post_id is required.' ];
+          }
+          $gsc = $this->core->pro->search_console;
+          if ( !$gsc->is_authenticated() || ( !$gsc->get_property() && empty( $args['property'] ) ) ) {
+            return [ 'success' => false, 'error' => 'Not connected to Google Search Console, or no property set. Run mwseo_gsc_status first, or pass a property argument.' ];
+          }
+          $days = isset( $args['days'] ) ? max( 7, min( 90, (int) $args['days'] ) ) : 28;
+          $property = !empty( $args['property'] ) ? (string) $args['property'] : null;
+          $debug = !empty( $args['debug'] );
+          $result = $gsc->get_post_pulse( (int) $args['post_id'], $days, $property, $debug );
+          if ( $result === false ) {
+            return [ 'success' => false, 'error' => $gsc->get_last_error() ?: 'Unknown error' ];
+          }
+          return [ 'success' => true, 'data' => $result ];
+        }
+
+        case 'mwseo_gsc_top_queries': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          $gsc = $this->core->pro->search_console;
+          if ( !$gsc->is_authenticated() || ( !$gsc->get_property() && empty( $args['property'] ) ) ) {
+            return [ 'success' => false, 'error' => 'Not connected to Google Search Console, or no property set. Run mwseo_gsc_status first, or pass a property argument.' ];
+          }
+          return [ 'success' => true, 'data' => $gsc->get_top_queries( $args ) ];
+        }
+
+        case 'mwseo_gsc_top_pages': {
+          if ( !$this->core->pro || !$this->core->pro->search_console ) {
+            return [ 'success' => false, 'error' => 'Search Console module is not available (Pro required).' ];
+          }
+          $gsc = $this->core->pro->search_console;
+          if ( !$gsc->is_authenticated() || ( !$gsc->get_property() && empty( $args['property'] ) ) ) {
+            return [ 'success' => false, 'error' => 'Not connected to Google Search Console, or no property set. Run mwseo_gsc_status first, or pass a property argument.' ];
+          }
+          return [ 'success' => true, 'data' => $gsc->get_top_pages( $args ) ];
+        }
+
+        // AI Visibility
+        case 'mwseo_ai_visibility_brands': {
+          $mod = $this->core->ai_visibility();
+          if ( !$mod || !$mod->is_enabled() ) {
+            return [ 'success' => false, 'error' => 'AI Visibility is not enabled.' ];
+          }
+          $brands = array();
+          foreach ( $mod->list_brands() as $b ) {
+            $m = isset( $b['metrics'] ) ? $b['metrics'] : array();
+            $providers = array();
+            foreach ( (array) ( isset( $b['by_provider'] ) ? $b['by_provider'] : array() ) as $p ) {
+              $providers[ $p['provider'] ] = $p['mentions'] > 0
+                ? ( $p['rank'] !== null ? 'rank #' . $p['rank'] : 'mentioned' )
+                : 'not mentioned';
+            }
+            $brands[] = array(
+              'brand_id'     => $b['id'],
+              'name'         => $b['name'],
+              'url'          => $b['url'],
+              'score'        => $b['score'],
+              'providers'    => $providers,
+              'mentions'     => isset( $m['mentions'] ) ? $m['mentions'] : 0,
+              'citations'    => isset( $m['citations'] ) ? $m['citations'] : 0,
+              'checks'       => isset( $m['total'] ) ? $m['total'] : 0,
+              'sentiment'    => isset( $m['sentiment'] ) ? $m['sentiment'] : null,
+              'last_scan_at' => $b['last_scan_at'],
+            );
+          }
+          return [ 'success' => true, 'data' => array(
+            'brands' => $brands,
+            'note'   => 'Scores measure what AI models answer from memory (no live web browsing). 0 means the brand was never mentioned. "mentions" is how many checks named the brand, "citations" how many also linked to it: a mention without a citation rarely turns into a click.',
+          ) ];
+        }
+
+        case 'mwseo_ai_visibility_detail': {
+          $mod = $this->core->ai_visibility();
+          if ( !$mod || !$mod->is_enabled() ) {
+            return [ 'success' => false, 'error' => 'AI Visibility is not enabled.' ];
+          }
+          $brand_id = isset( $args['brand_id'] ) ? intval( $args['brand_id'] ) : 0;
+          $brand = $mod->get_brand( $brand_id );
+          if ( !$brand ) {
+            return [ 'success' => false, 'error' => 'Brand not found.' ];
+          }
+          return [ 'success' => true, 'data' => array(
+            'brand'       => array(
+              'brand_id' => $brand['id'],
+              'name'     => $brand['name'],
+              'url'      => $brand['url'],
+              'score'    => $brand['score'],
+            ),
+            'queries'     => $mod->get_brand_queries( $brand_id ),
+            'competitors' => $mod->get_brand_competitors( $brand_id ),
+            'timeseries'  => $mod->get_brand_timeseries( $brand_id ),
+          ) ];
+        }
+
+        case 'mwseo_ai_visibility_suggest_questions': {
+          $mod = $this->core->ai_visibility();
+          if ( !$mod || !$mod->is_enabled() ) {
+            return [ 'success' => false, 'error' => 'AI Visibility is not enabled.' ];
+          }
+          $questions = $mod->generate_queries( array(
+            'name'        => isset( $args['name'] ) ? (string) $args['name'] : '',
+            'description' => isset( $args['description'] ) ? (string) $args['description'] : '',
+            'competitors' => isset( $args['competitors'] ) ? $args['competitors'] : array(),
+          ) );
+          if ( is_wp_error( $questions ) ) {
+            return [ 'success' => false, 'error' => $questions->get_error_message() ];
+          }
+          return [ 'success' => true, 'data' => array(
+            'questions' => $questions,
+            'note'      => 'Nothing was created. Pass an edited list as the "questions" argument of mwseo_ai_visibility_add_brand.',
+          ) ];
+        }
+
+        case 'mwseo_ai_visibility_add_brand': {
+          $mod = $this->core->ai_visibility();
+          if ( !$mod || !$mod->is_enabled() ) {
+            return [ 'success' => false, 'error' => 'AI Visibility is not enabled.' ];
+          }
+          $name = isset( $args['name'] ) ? trim( (string) $args['name'] ) : '';
+          if ( $name === '' ) {
+            return [ 'success' => false, 'error' => 'A brand or product name is required.' ];
+          }
+          $questions = ( isset( $args['questions'] ) && is_array( $args['questions'] ) ) ? $args['questions'] : array();
+          $generated = false;
+          if ( empty( $questions ) ) {
+            $questions = $mod->generate_queries( array(
+              'name'        => $name,
+              'description' => isset( $args['description'] ) ? (string) $args['description'] : '',
+              'competitors' => isset( $args['competitors'] ) ? $args['competitors'] : array(),
+            ) );
+            if ( is_wp_error( $questions ) ) {
+              return [ 'success' => false, 'error' => 'Could not generate questions: ' . $questions->get_error_message() ];
+            }
+            $generated = true;
+          }
+          $brand = $mod->save_brand( array(
+            'name'        => $name,
+            'url'         => isset( $args['url'] ) ? (string) $args['url'] : '',
+            'description' => isset( $args['description'] ) ? (string) $args['description'] : '',
+            'competitors' => isset( $args['competitors'] ) ? $args['competitors'] : array(),
+            'queries'     => $questions,
+            'enabled'     => 1,
+          ) );
+          if ( is_wp_error( $brand ) ) {
+            return [ 'success' => false, 'error' => $brand->get_error_message() ];
+          }
+          return [ 'success' => true, 'data' => array(
+            'brand_id'            => $brand['id'],
+            'name'                => $brand['name'],
+            'url'                 => $brand['url'],
+            'questions'           => $brand['queries'],
+            'questions_generated' => $generated,
+            'next'                => 'The brand has no data yet. Run mwseo_ai_visibility_scan with this brand_id to score it.',
+          ) ];
+        }
+
+        case 'mwseo_ai_visibility_scan': {
+          $mod = $this->core->ai_visibility();
+          if ( !$mod || !$mod->is_enabled() ) {
+            return [ 'success' => false, 'error' => 'AI Visibility is not enabled.' ];
+          }
+          $brand_id = isset( $args['brand_id'] ) ? intval( $args['brand_id'] ) : 0;
+          $plan = $mod->build_scan_plan( $brand_id );
+          if ( is_wp_error( $plan ) ) {
+            return [ 'success' => false, 'error' => $plan->get_error_message() ];
+          }
+          $brand = $mod->get_brand( $brand_id );
+          $total = (int) $plan['total'];
+          $batch = isset( $args['batch'] ) ? preg_replace( '/[^a-zA-Z0-9_]/', '', (string) $args['batch'] ) : '';
+
+          // The dry run is the guard: a scan is one paid AI call per unit, so the
+          // first call never spends anything. Resuming a batch is already confirmed.
+          if ( $batch === '' && empty( $args['confirm'] ) ) {
+            $surfaces = array();
+            foreach ( $plan['units'] as $u ) {
+              $label = $u['surface']['provider'] . ' / ' . $u['surface']['label'];
+              $surfaces[ $label ] = true;
+            }
+            $estimate = $mod->estimate_scan_cost( $total );
+            return [ 'success' => true, 'data' => array(
+              'dry_run'            => true,
+              'brand'              => $brand['name'],
+              'questions'          => count( $brand['queries'] ),
+              'surfaces'           => array_keys( $surfaces ),
+              'units'              => $total,
+              'estimated_cost_usd' => $estimate,
+              'cost_basis'         => $estimate === null
+                ? 'Unknown: no provider on this site has ever reported a price, so the only honest figure is the number of paid calls above.'
+                : 'Average cost of the units already scanned on this site.',
+              'note'               => 'Nothing was scanned. Each unit is one paid AI call. Call again with confirm set to true to start, then keep calling with the returned batch and next_offset until remaining is 0.',
+            ) ];
+          }
+
+          if ( $batch === '' ) { $batch = $plan['batch']; }
+          $offset = isset( $args['offset'] ) ? max( 0, intval( $args['offset'] ) ) : 0;
+          $max = isset( $args['max_units'] ) ? intval( $args['max_units'] ) : 6;
+          $max = max( 1, min( 20, $max ) );
+          $slice = array_slice( $plan['units'], $offset, $max );
+
+          $results = array();
+          $cost = 0;
+          foreach ( $slice as $unit ) {
+            $one = $mod->scan_one( $brand_id, $unit['query'], $unit['surface'], $batch );
+            if ( is_wp_error( $one ) ) {
+              // Keep what already ran: the batch is resumable from where it stopped.
+              return [ 'success' => false, 'error' => $one->get_error_message()
+                . ' Scan stopped after ' . count( $results ) . ' unit(s). Resume with batch "' . $batch
+                . '" and offset ' . ( $offset + count( $results ) ) . '.' ];
+            }
+            if ( $one['cost'] !== null ) { $cost += (float) $one['cost']; }
+            $results[] = array(
+              'question'  => $one['query'],
+              'provider'  => $one['provider'],
+              'mentioned' => $one['mentioned'],
+              'rank'      => $one['rank'],
+              'cited'     => $one['cited'],
+            );
+          }
+
+          $offset += count( $slice );
+          $remaining = max( 0, $total - $offset );
+          $data = array(
+            'batch'       => $batch,
+            'scanned'     => $offset,
+            'total'       => $total,
+            'remaining'   => $remaining,
+            'cost_usd'    => round( $cost, 5 ),
+            'results'     => $results,
+          );
+          if ( $remaining > 0 ) {
+            $data['next_offset'] = $offset;
+            $data['next'] = 'Call mwseo_ai_visibility_scan again with the same brand_id, batch "' . $batch . '", offset ' . $offset . ' and confirm true.';
+          }
+          else {
+            $brand = $mod->finalize_scan( $brand_id );
+            $data['done'] = true;
+            $data['score'] = $brand['score'];
+            $data['next'] = 'Scan complete. Use mwseo_ai_visibility_detail for the per-question breakdown.';
+          }
+          return [ 'success' => true, 'data' => $data ];
+        }
+
+        case 'mwseo_ai_visibility_delete_brand': {
+          $mod = $this->core->ai_visibility();
+          if ( !$mod || !$mod->is_enabled() ) {
+            return [ 'success' => false, 'error' => 'AI Visibility is not enabled.' ];
+          }
+          $brand_id = isset( $args['brand_id'] ) ? intval( $args['brand_id'] ) : 0;
+          $brand = $mod->get_brand( $brand_id );
+          if ( !$brand ) {
+            return [ 'success' => false, 'error' => 'Brand not found.' ];
+          }
+          if ( empty( $args['confirm'] ) ) {
+            return [ 'success' => true, 'data' => array(
+              'deleted'  => false,
+              'brand_id' => $brand['id'],
+              'name'     => $brand['name'],
+              'score'    => $brand['score'],
+              'note'     => 'Nothing was deleted. This would permanently remove the brand and its whole scan history. Call again with confirm set to true.',
+            ) ];
+          }
+          $mod->delete_brand( $brand_id );
+          return [ 'success' => true, 'data' => array(
+            'deleted'  => true,
+            'brand_id' => $brand['id'],
+            'name'     => $brand['name'],
+          ) ];
+        }
 
         // Post Management
         case 'mwseo_skip_post':

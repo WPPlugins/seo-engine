@@ -1,5 +1,5 @@
 <?php
-class Meow_MWSEO_Admin extends MeowCommon_Admin {
+class Meow_MWSEO_Admin extends MeowKit_MWSEO_Admin {
 
 	public $core;
 
@@ -9,131 +9,189 @@ class Meow_MWSEO_Admin extends MeowCommon_Admin {
 		parent::__construct( MWSEO_PREFIX, MWSEO_ENTRY, MWSEO_DOMAIN, class_exists( 'MeowPro_MWSEO_Core' ) );
 		if ( is_admin() ) {
 			add_action( 'admin_menu', array( $this, 'app_menu' ) );
+			// Move "Surgical SEO" to sit right under "All Posts" (the position arg is unreliable
+			// once other plugins add their own items, so we reorder the submenu explicitly).
+			add_action( 'admin_menu', array( $this, 'reorder_surgical_submenu' ), 999 );
 
 			// Load the scripts only if they are needed by the current screen
-			$page = isset( $_GET["page"] ) ? sanitize_text_field( $_GET["page"] ) : null;
-			$post = isset( $_GET["post"] ) ? intval( $_GET["post"] ) : null;
-			$post_type = isset( $_GET["post_type"] ) ? sanitize_text_field( $_GET["post_type"] ) : null;
+			$page = isset( $_GET["page"] ) ? sanitize_text_field( $_GET["page"] ) : '';
 
 			$is_seo_engine_screen = in_array( $page, [ MWSEO_PREFIX . '_settings', 'seo_engine_dashboard' ] );
 			$is_meowapps_dashboard = $page === 'meowapps-main-menu';
+			$is_surgical_screen = in_array( $page, [ 'mwseo_surgical_post', 'mwseo_surgical_page' ], true );
 
-			$is_wc_product = get_post_type( $post ) === 'product';
-			$is_wc_new_product = $post_type === 'product';
-
-			$is_wc_assistant_enabled = $this->core->get_option( 'woocommerce_assistant', false );
-
-			if ( $is_meowapps_dashboard || $is_seo_engine_screen ) {
-				add_action( 'admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ) );
-			}
-
-			if ( $is_wc_assistant_enabled && ( $is_wc_product || $is_wc_new_product ) ) {
+			if ( $is_meowapps_dashboard || $is_seo_engine_screen || $is_surgical_screen ) {
 				add_action( 'admin_enqueue_scripts', array( $this, 'admin_enqueue_scripts' ) );
 			}
 		}
 
 		add_action( 'wp_head', array( $this, 'seo_engine_headers' ) );
-		add_action( 'wp_head', array( $this, 'seo_engine_sitemap_headers' ) );
+		add_filter( 'wp_robots', array( $this, 'post_robots' ) );
 	}
 
-	function seo_engine_sitemap_headers() {
-
-		$disabled = $this->core->get_option( 'disable_wp_sitemap', false );
-   		$custom   = $this->core->get_option( 'sitemap_custom', false );
-
-		if( $disabled && !$custom ) {
-			return;
+	// Hidden-from-search posts (sitemap exclusion list or _mwseo_robots) get noindex,follow.
+	// Same for terms hidden from the SEO box of their edit screen.
+	function post_robots( $robots ) {
+		$is_term = ( is_category() || is_tag() || is_tax() ) && get_queried_object() instanceof WP_Term;
+		if ( !is_singular() && !$is_term ) return $robots;
+		$id = get_queried_object_id();
+		$value = (string) ( $is_term ? get_term_meta( $id, '_mwseo_robots', true ) : get_post_meta( $id, '_mwseo_robots', true ) );
+		foreach ( array_filter( array_map( 'trim', explode( ',', $value ) ) ) as $directive ) {
+			$robots[ $directive ] = true;
 		}
-
-		$excluded_posts = $this->core->get_option( 'sitemap_excluded_post_ids', [] );
-		$excluded_posts = array_map( 'intval', $excluded_posts );
-		$post_id = get_the_ID();
-
-		if( !in_array( $post_id, $excluded_posts ) ) {
-			return;
+		if ( $is_term ? $this->core->is_term_noindexed( $id ) : $this->core->is_post_noindexed( $id ) ) {
+			$robots['noindex'] = true;
+			// An imported nofollow stays: "nofollow, follow" would contradict itself.
+			if ( empty( $robots['nofollow'] ) ) {
+				$robots['follow'] = true;
+			}
+			unset( $robots['index'], $robots['max-image-preview'] );
 		}
-
-		echo '<!-- SEO Engine: This post is excluded from the sitemap -->';
-		echo '<meta name="robots" content="noindex, follow">';
+		return $robots;
 	}
 
 	function seo_engine_headers() {
 		if( !$this->core->get_option( 'social_networks', false ) ) { return; }
+		// Step back when another SEO plugin is handling the frontend meta tags.
+		if( !$this->core->should_render_frontend_meta() ) { return; }
 
-		// use open graph tags for social networks, we should use the featured image, title and excerpt
-		if ( is_single() || is_page() ) {
-			$featured_image = apply_filters( 'mwseo_featured_image', get_the_post_thumbnail_url(), get_the_ID() );
-			$featured_image_alt = get_post_meta( get_post_thumbnail_id(), '_wp_attachment_image_alt', true );
-			$excerpt = get_the_excerpt();
-			$title = get_the_title();
-			$site_name = get_bloginfo('name');
-			$site_url = get_bloginfo('url');
-			$site_domain_name = parse_url($site_url, PHP_URL_HOST);
-			$site_description = get_bloginfo('description');
-			$site_icon = get_site_icon_url();
+		$tags = $this->build_social_tags();
+		$tags = apply_filters( 'mwseo_social_tags', $tags );
+		if ( empty( $tags ) ) { return; }
 
-			$site_twitter = $this->core->get_option('social_networks_twitter', null);
-			if ( !empty( $site_twitter ) ) {
-				$site_twitter = $site_twitter[0] === '@' ? $site_twitter : '@' . $site_twitter;
-			}
-
-			$site_facebook_app_id = $this->core->get_option('social_networks_facebook_app_id', null);
-			
-			#region General Open Graph tags
-			
-			echo '<meta property="og:site_name" content="' . esc_attr($site_name) . '">';
-			echo '<meta property="og:url" content="' . esc_url(get_permalink()) . '">';
-			echo '<meta property="og:title" content="' . esc_attr($title) . '">';
-			echo '<meta property="og:description" content="' . esc_attr($excerpt) . '">';
-			echo '<meta property="og:image" content="' . esc_url($featured_image) . '">';
-			echo '<meta property="og:image:alt" content="' . esc_attr($featured_image_alt) . '">';
-			echo '<meta property="og:type" content="article">';
-			echo '<meta property="og:locale" content="' . esc_attr(get_locale()) . '">';
-			echo '<meta property="og:locale:alternate" content="' . esc_attr(get_locale()) . '">';
-			echo '<meta property="og:site" content="' . esc_url($site_url) . '">';
-			echo '<meta property="og:site_description" content="' . esc_attr($site_description) . '">';
-			echo '<meta property="og:site_icon" content="' . esc_url($site_icon) . '">';
-
-			if ( !empty( $site_twitter ) ) {
-				echo '<meta property="og:site_twitter" content="' . esc_attr($site_twitter) . '">';
-			}
-
-			#endregion
-
-			#region Twitter Open Graph tags
-			echo '<!-- Twitter Meta Tags -->';
-			echo '<meta name="twitter:card" content="summary_large_image">';
-			echo '<meta name="twitter:image" content="' . esc_url($featured_image) . '">';
-			echo '<meta name="twitter:image:alt" content="' . esc_attr($featured_image_alt) . '">';
-
-			echo '<meta name="twitter:title" content="' . esc_attr($title) . '">';
-			echo '<meta name="twitter:description" content="' . esc_attr($excerpt) . '">';
-
-			echo '<meta name="twitter:domain" content="' . esc_attr($site_domain_name) . '">';
-			echo '<meta name="twitter:url" content="' . esc_url(get_permalink()) . '">';
-
-			if ( !empty( $site_twitter ) ) {
-				echo '<meta name="twitter:site" content="' . esc_attr($site_twitter) . '">';
-				echo '<meta name="twitter:creator" content="' . esc_attr($site_twitter) . '">';
-			};
-			#endregion
-
-			#region Facebook Open Graph tags
-			if ( !empty( $site_facebook_app_id ) ) {
-				echo '<!-- Facebook Meta Tags -->';
-				echo '<meta property="fb:app_id" content="' . esc_attr($site_facebook_app_id) . '">';
-			}
-			#endregion
-
-			echo '<!-- Open Graph Meta Tags Powered With Love By SEO Engine 😽 -->';
+		echo "\n<!-- Open Graph Meta Tags Powered With Love By SEO Engine 😽 -->\n";
+		foreach ( $tags as $tag ) {
+			// Empty tags are worse than none: scrapers take them as "no value" and stop looking.
+			if ( !isset( $tag[1] ) || $tag[1] === '' || $tag[1] === null ) { continue; }
+			$attr = strpos( $tag[0], 'twitter:' ) === 0 ? 'name' : 'property';
+			$is_url = in_array( $tag[0], array( 'og:url', 'og:image', 'twitter:image', 'article:publisher' ), true );
+			$value = $is_url ? esc_url( $tag[1] ) : esc_attr( $tag[1] );
+			echo '<meta ' . $attr . '="' . esc_attr( $tag[0] ) . '" content="' . $value . '">' . "\n";
 		}
+	}
+
+	/**
+	 * Open Graph + Twitter tags as [ property, value ] pairs, for the current page.
+	 * Title and description are the same as the <title> and meta description (SEO values first),
+	 * so a page shared on social networks reads like it does on Google.
+	 */
+	function build_social_tags() {
+		$is_term = is_category() || is_tag() || is_tax();
+		$is_singular = is_singular();
+		if ( !$is_singular && !$is_term && !is_home() && !is_front_page() && !is_post_type_archive() ) {
+			return array();
+		}
+
+		$post = $is_singular ? get_queried_object() : null;
+		if ( $is_singular && !$post instanceof WP_Post ) { return array(); }
+
+		$title = $this->core->build_title( $post );
+		$description = trim( preg_replace( '/\s+/u', ' ', $this->core->build_excerpt( $post ) ) );
+		$image = $this->core->get_social_image( $post, $is_term ? get_queried_object() : null );
+
+		$url = '';
+		if ( $is_singular ) {
+			$canonical = get_post_meta( $post->ID, '_mwseo_canonical', true );
+			$url = !empty( $canonical ) ? $canonical : get_permalink( $post );
+		}
+		else if ( $is_term ) {
+			$link = get_term_link( get_queried_object() );
+			$url = is_wp_error( $link ) ? '' : $link;
+		}
+		else if ( is_post_type_archive() ) {
+			$post_type = get_query_var( 'post_type' );
+			$url = get_post_type_archive_link( is_array( $post_type ) ? reset( $post_type ) : $post_type );
+		}
+		else if ( is_home() && ( $page_for_posts = (int) get_option( 'page_for_posts' ) ) ) {
+			$url = get_permalink( $page_for_posts );
+		}
+		else {
+			$url = home_url( '/' );
+		}
+
+		$type = 'website';
+		if ( $is_singular && !is_front_page() ) {
+			$type = $post->post_type === 'product' ? 'product' : 'article';
+		}
+
+		$site_twitter = trim( (string) $this->core->get_option( 'social_networks_twitter', '' ) );
+		if ( $site_twitter !== '' && $site_twitter[0] !== '@' ) {
+			$site_twitter = '@' . $site_twitter;
+		}
+
+		$tags = array(
+			array( 'og:locale', get_locale() ),
+			array( 'og:type', $type ),
+			array( 'og:title', $title ),
+			array( 'og:description', $description ),
+			array( 'og:url', $url ),
+			array( 'og:site_name', get_bloginfo( 'name' ) ),
+		);
+
+		if ( $type === 'article' || is_front_page() ) {
+			$tags[] = array( 'article:publisher', $this->core->get_option( 'social_networks_facebook_page', '' ) );
+		}
+		if ( $type === 'article' ) {
+			$tags[] = array( 'article:published_time', get_post_time( 'c', true, $post ) );
+		}
+		// Yoast printed it on products too: Facebook uses it to refresh a shared card.
+		if ( $type === 'article' || $type === 'product' ) {
+			$tags[] = array( 'article:modified_time', get_post_modified_time( 'c', true, $post ) );
+		}
+		if ( $type === 'product' && function_exists( 'wc_get_product' ) ) {
+			$product = wc_get_product( $post->ID );
+			if ( $product ) {
+				if ( $product->get_price() !== '' ) {
+					$tags[] = array( 'product:price:amount', wc_format_decimal( $product->get_price(), wc_get_price_decimals() ) );
+					$tags[] = array( 'product:price:currency', get_woocommerce_currency() );
+				}
+				// Facebook reads product:availability, Pinterest og:availability: each has its own words.
+				$status = $product->get_stock_status();
+				$availability = array(
+					'instock' => array( 'in stock', 'instock' ),
+					'outofstock' => array( 'out of stock', 'out of stock' ),
+					'onbackorder' => array( 'available for order', 'backorder' ),
+				);
+				if ( isset( $availability[ $status ] ) ) {
+					$tags[] = array( 'product:availability', $availability[ $status ][0] );
+					$tags[] = array( 'og:availability', $availability[ $status ][1] );
+				}
+				$tags[] = array( 'product:condition', 'new' );
+				$tags[] = array( 'product:retailer_item_id', $product->get_sku() );
+			}
+		}
+
+		if ( $image ) {
+			$tags[] = array( 'og:image', $image['url'] );
+			$tags[] = array( 'og:image:width', $image['width'] );
+			$tags[] = array( 'og:image:height', $image['height'] );
+			$tags[] = array( 'og:image:alt', $image['alt'] );
+			$filetype = wp_check_filetype( (string) wp_parse_url( $image['url'], PHP_URL_PATH ) );
+			$tags[] = array( 'og:image:type', $filetype['type'] ? $filetype['type'] : '' );
+		}
+
+		$tags[] = array( 'twitter:card', $image ? 'summary_large_image' : 'summary' );
+		$tags[] = array( 'twitter:title', $title );
+		$tags[] = array( 'twitter:description', $description );
+		if ( $image ) {
+			$tags[] = array( 'twitter:image', $image['url'] );
+			$tags[] = array( 'twitter:image:alt', $image['alt'] );
+		}
+		$tags[] = array( 'twitter:site', $site_twitter );
+
+		$tags[] = array( 'fb:app_id', $this->core->get_option( 'social_networks_facebook_app_id', '' ) );
+
+		return $tags;
 	}
 
 	function admin_enqueue_scripts() {
 
-		// Load the scripts
-		$physical_file = MWSEO_PATH . '/app/index.js';
-		$cache_buster = file_exists( $physical_file ) ? filemtime( $physical_file ) : MWSEO_VERSION;
+		// Load the scripts. Version both bundles by the newest of the two: a NekoUI-only change
+		// rebuilds vendor.js alone, and versioning it by index.js kept the old one cached.
+		$mtimes = array_map( function( $file ) {
+			return file_exists( $file ) ? filemtime( $file ) : 0;
+		}, [ MWSEO_PATH . '/app/index.js', MWSEO_PATH . '/app/vendor.js' ] );
+		$cache_buster = max( $mtimes ) ?: MWSEO_VERSION;
 		wp_register_script( 'seo_engine_seo-vendor', MWSEO_URL . 'app/vendor.js',
 			['wp-element', 'wp-i18n'], $cache_buster
 		);
@@ -144,7 +202,7 @@ class Meow_MWSEO_Admin extends MeowCommon_Admin {
 		wp_enqueue_script('seo_engine_seo' );
 
 		// Localize and options
-		wp_localize_script( 'seo_engine_seo', 'mwseo', [
+		$js = [
 			'api_url' => rest_url( 'seo-engine/v1' ),
 			'rest_url' => rest_url(),
 			'plugin_url' => MWSEO_URL,
@@ -152,18 +210,24 @@ class Meow_MWSEO_Admin extends MeowCommon_Admin {
 			'domain' => MWSEO_DOMAIN,
 			'is_pro' => class_exists( 'MeowPro_MWSEO_Core' ),
 			'is_registered' => !!$this->is_registered(),
+			// Installed vs latest version for the header line, from common/premium/renewal.php.
+			'version_info' => apply_filters( 'mwseo_meowapps_version_info', null ),
 			'rest_nonce' => wp_create_nonce( 'wp_rest' ),
 			'fabicon_url' => get_site_icon_url(),
 			'site_name' => get_bloginfo('name'),
 			'options' => $this->core->sanitized_options(),
 			'google_analytics' => $this->core->get_google_analytics_state(),
+			'google_search_console' => $this->core->get_google_search_console_state(),
+			'blog_name' => trim( get_bloginfo( 'name' ) ),
 			'active_seo_plugins' => [
-				'yoast'      => class_exists( 'WPSEO_Frontend' ),
-				'all_in_one' => class_exists( 'All_in_One_SEO_Pack' ),
-				'rank_math'  => class_exists( 'RankMath\Frontend' ),
-				'seopress'   => class_exists( 'SEOPress' ),
+				'yoast'      => defined( 'WPSEO_VERSION' ) || class_exists( 'WPSEO_Frontend' ),
+				'all_in_one' => defined( 'AIOSEO_VERSION' ) || class_exists( 'All_in_One_SEO_Pack' ),
+				'rank_math'  => class_exists( 'RankMath' ),
+				'seopress'   => defined( 'SEOPRESS_VERSION' ),
 			]
-		] );
+		];
+
+		wp_localize_script( 'seo_engine_seo', 'mwseo', $js );
 	}
 
 	function is_registered() {
@@ -173,10 +237,58 @@ class Meow_MWSEO_Admin extends MeowCommon_Admin {
 	function app_menu() {
 		add_submenu_page( 'meowapps-main-menu', 'SEO Engine', 'SEO Engine', 'manage_options',
 			MWSEO_PREFIX . '_settings', array( $this, 'admin_settings' ) );
+
+		// Standalone "Surgical SEO" posts manager, shown alongside (never replacing) the
+		// native post lists, only when the Content SEO module is enabled, per enabled post type.
+		if ( $this->core->get_option( 'content_seo', false ) ) {
+			$post_types = (array) $this->core->get_option( 'select_post_types', ['post', 'page'] );
+
+			if ( in_array( 'post', $post_types, true ) ) {
+				$label = __( 'All Posts (SEO)', 'seo-engine' );
+				add_submenu_page( 'edit.php', $label, $label, 'manage_options',
+					'mwseo_surgical_post', array( $this, 'render_surgical_posts' ) );
+			}
+			if ( in_array( 'page', $post_types, true ) ) {
+				$label = __( 'All Pages (SEO)', 'seo-engine' );
+				add_submenu_page( 'edit.php?post_type=page', $label, $label, 'manage_options',
+					'mwseo_surgical_page', array( $this, 'render_surgical_page' ) );
+			}
+		}
+	}
+
+	// Reorders the Posts/Pages submenus so "Surgical SEO" appears right after "All Posts".
+	function reorder_surgical_submenu() {
+		global $submenu;
+		$targets = [
+			'edit.php'               => 'mwseo_surgical_post',
+			'edit.php?post_type=page' => 'mwseo_surgical_page',
+		];
+		foreach ( $targets as $parent => $slug ) {
+			if ( empty( $submenu[ $parent ] ) ) continue;
+			$found = null;
+			foreach ( $submenu[ $parent ] as $i => $item ) {
+				if ( isset( $item[2] ) && $item[2] === $slug ) { $found = $i; break; }
+			}
+			if ( $found === null ) continue;
+			$entry = $submenu[ $parent ][ $found ];
+			unset( $submenu[ $parent ][ $found ] );
+			$items = array_values( $submenu[ $parent ] );
+			// Insert just after the first entry ("All Posts" / "All Pages").
+			array_splice( $items, 1, 0, [ $entry ] );
+			$submenu[ $parent ] = $items;
+		}
 	}
 
 	function admin_settings() {
 		echo '<div id="' . MWSEO_PREFIX . '-admin-settings"></div>';
+	}
+
+	function render_surgical_posts() {
+		echo '<div id="mwseo-surgical-app" data-post-type="post"></div>';
+	}
+
+	function render_surgical_page() {
+		echo '<div id="mwseo-surgical-app" data-post-type="page"></div>';
 	}
 
 	

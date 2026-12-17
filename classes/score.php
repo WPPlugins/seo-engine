@@ -6,6 +6,9 @@
  * Implements normalized 0-100 scoring with context-aware targets
  */
 class Meow_MWSEO_Score {
+	// Bumped whenever the score caches are cleared; see cache_version().
+	const CACHE_VERSION_OPTION = 'mwseo_score_cache_version';
+
 	private $core;
 	private $options;
 	private $ai_enabled = false;
@@ -33,8 +36,9 @@ class Meow_MWSEO_Score {
 
 			// VERY IMPORTANT Checks
 			'alt_coverage' => 15,         // Accessibility & SEO
+			'js_rendered_content' => 15,  // Main content must be in HTML, not JS-injected
 			'intent_fit' => 12,           // Content length must fit purpose
-			'readability_score' => 12,    // Flesch Reading Ease for accessibility
+			'readability_score' => 12,    // Content Clarity: structure + lists + sentence clarity
 			'excerpt_exists' => 10,       // Meta description needed
 			'featured_image' => 10,       // Visual presence matters
 			'personality_engagement' => 10, // Human voice and personal touch
@@ -156,31 +160,35 @@ class Meow_MWSEO_Score {
 	}
 
 	/**
+	 * The title as it appears in search results: the published SEO title (another SEO
+	 * plugin's when it renders the tags, else ours), otherwise the post title with the
+	 * site name appended. Must stay in sync with Meow_MWSEO_Core::build_title(), which
+	 * renders ours on the frontend, so the score matches the rendered title.
+	 */
+	private function full_page_title( $post ) {
+		$seo_title = $this->core->get_analyzed_seo_title( $post );
+
+		if ( !empty( $seo_title ) ) {
+			return $seo_title;
+		}
+
+		return $post->post_title . " | " . trim( get_bloginfo( 'name' ) );
+	}
+
+	/**
 	 * Analyze post content and extract signals
 	 */
 	private function analyze_post( $post ) {
-		$check_live_content = $this->get_option( 'check_live_content', false );
-
-		$seo_title = get_post_meta( $post->ID, '_mwseo_title', true );
-		$title = !empty( $seo_title ) ? $seo_title : $post->post_title;
-		$excerpt = get_post_meta( $post->ID, '_mwseo_excerpt', true ) ?: $post->post_excerpt;
-
-		// Calculate full page title length (as it appears in search results)
-		if ( !empty( $seo_title ) ) {
-			$full_page_title = $seo_title;
-		} else {
-			$site_name = trim( get_bloginfo( 'name' ) );
-			$full_page_title = $post->post_title . " | " . $site_name;
-		}
+		$excerpt = $this->core->get_analyzed_seo_excerpt( $post );
 
 		$analysis = [
 			'title' => $post->post_title,
 			'slug' => $post->post_name,
 			'excerpt' => $excerpt,
-			'content' => $check_live_content ? $this->core->get_live_content( $post ) : wp_strip_all_tags( $post->post_content ),
-			'content_html' => $check_live_content ? $this->core->get_live_content( $post, false ) : $post->post_content,
+			'content' => apply_filters( 'mwseo_post_content', $this->core->html_to_text( $post->post_content ), $post, true ),
+			'content_html' => apply_filters( 'mwseo_post_content', $post->post_content, $post, false ),
 			'word_count' => 0,
-			'title_length' => mb_strlen( $full_page_title ),
+			'title_length' => mb_strlen( $this->full_page_title( $post ) ),
 			'excerpt_length' => mb_strlen( $excerpt ),
 			'images' => [],
 			'links' => ['internal' => [], 'external' => []],
@@ -190,7 +198,7 @@ class Meow_MWSEO_Score {
 		$word_count = str_word_count( $analysis['content'] );
 
 		// CJK override: If content is mostly CJK and word count is near zero, estimate from character length
-		if ( $word_count < 10 && $this->mwseo_is_mostly_cjk( $analysis['content'] ) ) {
+		if ( $word_count < 10 && $this->core->is_mostly_cjk( $analysis['content'], 0.9 ) ) {
 			// Estimate word count: each CJK character ≈ 0.6 words (conservative multiplier)
 			$char_length = mb_strlen( $analysis['content'], 'UTF-8' );
 			$word_count = max( 1, floor( $char_length * 0.6 ) );
@@ -213,8 +221,12 @@ class Meow_MWSEO_Score {
 
 		// Extract links
 		if ( preg_match_all( '/<a[^>]+href=[\'"]([^\'"]+)[\'"][^>]*>/i', $analysis['content_html'], $matches ) ) {
-			$site_url = get_site_url();
-			$site_url_without_protocol = preg_replace( '#^https?://#', '', $site_url );
+			// Use the post's permalink to derive the site domain, so that
+			// multilingual setups (e.g. Polylang with separate domains) correctly
+			// detect internal links based on the post's own language domain.
+			$permalink = get_permalink( $post->ID );
+			$parsed = parse_url( $permalink );
+			$site_host = isset( $parsed['host'] ) ? $parsed['host'] : parse_url( get_site_url(), PHP_URL_HOST );
 
 			foreach ( $matches[1] as $link ) {
 				$link_trimmed = trim( $link );
@@ -224,12 +236,12 @@ class Meow_MWSEO_Score {
 					continue;
 				}
 
-				// Internal: relative links (/, ./, ../), or contains site domain
+				// Internal: relative links (/, ./, ../), or same domain as the post
 				$is_relative = ( strpos( $link_trimmed, '/' ) === 0 && strpos( $link_trimmed, '//' ) !== 0 )
 					|| strpos( $link_trimmed, './' ) === 0
 					|| strpos( $link_trimmed, '../' ) === 0;
-				$is_same_domain = strpos( $link_trimmed, $site_url ) !== false
-					|| strpos( $link_trimmed, $site_url_without_protocol ) !== false;
+				$link_host = parse_url( $link_trimmed, PHP_URL_HOST );
+				$is_same_domain = $link_host && $link_host === $site_host;
 
 				if ( $is_relative || $is_same_domain ) {
 					$analysis['links']['internal'][] = $link_trimmed;
@@ -240,6 +252,48 @@ class Meow_MWSEO_Score {
 		}
 
 		return $analysis;
+	}
+
+	/**
+	 * Salt mixed into every score cache key. Clearing the cache bumps it, which makes
+	 * all existing keys unreachable at once. The delete pass in the REST handler only
+	 * sees transients stored in the options table, so on sites running an external
+	 * object cache (Redis, Memcached) this salt is what actually invalidates them.
+	 */
+	public static function cache_version() {
+		return (int) get_option( self::CACHE_VERSION_OPTION, 0 );
+	}
+
+	public static function bump_cache_version() {
+		$version = self::cache_version() + 1;
+		update_option( self::CACHE_VERSION_OPTION, $version, false );
+		return $version;
+	}
+
+	// Why the last AI analysis failed, if it did (see ai_failed()).
+	private $ai_error = null;
+
+	/**
+	 * An AI check that failed: says so in the PHP error log and remembers why, then answers "NA".
+	 * These failures used to be swallowed, so a broken AI setup looked like a clean result.
+	 * Throwable, not Exception: a reply AI Engine cannot read raises a TypeError.
+	 */
+	private function ai_failed( $check, $error, $has_fallback = false ) {
+		$message = $error->getMessage();
+		error_log( 'SEO Engine AI check failed (' . $check . '): ' . $message );
+		// A check that falls back on its own result (readability, title match) still counts.
+		if ( !$has_fallback && !$this->ai_error ) {
+			$this->ai_error = $message;
+		}
+		return ['score' => 'NA', 'feedback' => ''];
+	}
+
+	/**
+	 * Why the last AI analysis or step failed, or null. The REST route uses it to tell the
+	 * screen, which otherwise only knew "AI step failed".
+	 */
+	public function get_ai_error() {
+		return $this->ai_error;
 	}
 
 	/**
@@ -264,6 +318,17 @@ class Meow_MWSEO_Score {
 			return $ai_data;
 		}
 
+		// The AI "Content Intelligence" checks (uniqueness / point-of-view, grammar, etc.) are a
+		// Pro feature. Even when the options are enabled, they only run when the premium add-on is
+		// active. Resolve the effective booleans once and reuse them for the cache key + execution.
+		$is_pro = (bool) $this->core->pro;
+		$check_grammar      = $is_pro && $this->core->get_option( 'check_grammar_typos', false );
+		$check_authenticity = $is_pro && $this->core->get_option( 'check_authenticity_originality', false );
+		$check_personality  = $is_pro && $this->core->get_option( 'check_personality_engagement', false );
+		$check_structure    = $is_pro && $this->core->get_option( 'check_structure_quality', false );
+		$check_readability  = $is_pro && $this->core->get_option( 'check_readability_score', false );
+		$check_topic        = $is_pro && $this->core->get_option( 'check_topic_completeness', false );
+
 		// PERFORMANCE FIX: Cache AI analysis based on content hash
 		// Generate cache key based on full raw content + enabled checks
 		// Using full content ensures any change (even adding a link) invalidates cache
@@ -272,13 +337,15 @@ class Meow_MWSEO_Score {
 			'content' => $analysis['content'], // Full content for accurate change detection
 			'content_html' => $analysis['content_html'], // Include HTML to detect link changes
 			'checks' => [
-				'grammar' => $this->core->get_option( 'check_grammar_typos', false ),
-				'authenticity' => $this->core->get_option( 'check_authenticity_originality', false ),
-				'personality' => $this->core->get_option( 'check_personality_engagement', false ),
-				'structure' => $this->core->get_option( 'check_structure_quality', false ),
-				'readability' => $this->core->get_option( 'check_readability_score', false ),
-				'topic' => $this->core->get_option( 'check_topic_completeness', false ),
+				'grammar' => $check_grammar,
+				'authenticity' => $check_authenticity,
+				'personality' => $check_personality,
+				'structure' => $check_structure,
+				'readability' => $check_readability,
+				'topic' => $check_topic,
 			],
+			// Bumped by Clear Score Cache, which retires every existing key at once.
+			'cache_version' => self::cache_version(),
 		];
 		$content_hash = md5( json_encode( $cache_key_data ) );
 		$cache_key = 'seo_engine_ai_' . $post->ID . '_' . $content_hash;
@@ -290,9 +357,11 @@ class Meow_MWSEO_Score {
 			return $cached_ai_data;
 		}
 
+		$this->ai_error = null;
+
 		try {
 			// Generate summary and detect intent
-			$summary_prompt = "Analyze this content and provide:\n1. A one-sentence summary (max 90 chars)\n2. Content intent (choose one: QuickAnswer, Guide, HowTo, Product, Local, News, or General)\n3. Key entities/topics (max 5)\n\nTitle: {$analysis['title']}\nContent: " . substr( $analysis['content'], 0, 1000 ) . "\n\nRespond in JSON format: {\"summary\": \"...\", \"intent\": \"...\", \"entities\": [...], \"confidence\": 0.0-1.0}";
+			$summary_prompt = "Analyze this content and provide:\n1. A one-sentence summary (max 90 chars)\n2. Content intent (choose one: QuickAnswer, Guide, HowTo, Product, Local, News, or General)\n3. Key entities/topics (max 5)\n\nTitle: {$analysis['title']}\nContent: " . $this->truncate_at_sentence( $analysis['content'], 1000 ) . "\n\nRespond in JSON format: {\"summary\": \"...\", \"intent\": \"...\", \"entities\": [...], \"confidence\": 0.0-1.0}";
 
 			$response = $mwai->simpleTextQuery( $summary_prompt );
 
@@ -317,54 +386,56 @@ class Meow_MWSEO_Score {
 			// Calculate recommended content length based on intent
 			$ai_data['recommended_length'] = $this->calculate_recommended_length( $ai_data['intent'], $analysis['word_count'] );
 
-			// Check grammar and typos if enabled
-			$check_grammar = $this->core->get_option( 'check_grammar_typos', false );
+			// Check grammar and typos if enabled (Pro)
 			if ( $check_grammar ) {
 				$grammar_result = $this->analyze_grammar( $analysis );
 				$ai_data['grammar_score'] = $grammar_result['score'];
 				$ai_data['grammar_feedback'] = $grammar_result['feedback'];
 			}
 
-			// Check authenticity & originality if enabled
-			$check_authenticity = $this->core->get_option( 'check_authenticity_originality', false );
+			// Check authenticity & originality if enabled (Pro)
 			if ( $check_authenticity ) {
 				$authenticity_result = $this->analyze_authenticity_originality( $analysis );
 				$ai_data['authenticity_score'] = $authenticity_result['score'];
 				$ai_data['authenticity_feedback'] = $authenticity_result['feedback'];
 			}
 
-			// Check personality & engagement if enabled
-			$check_personality = $this->core->get_option( 'check_personality_engagement', false );
+			// Check personality & engagement if enabled (Pro)
 			if ( $check_personality ) {
 				$personality_result = $this->analyze_personality_engagement( $analysis );
 				$ai_data['personality_score'] = $personality_result['score'];
 				$ai_data['personality_feedback'] = $personality_result['feedback'];
 			}
 
-			// Check structure quality if enabled
-			$check_structure = $this->core->get_option( 'check_structure_quality', false );
+			// Check structure quality if enabled (Pro)
 			if ( $check_structure ) {
 				$ai_data['structure_score'] = $this->analyze_structure_quality( $analysis );
 			}
 
-			// Check readability score if enabled
-			$check_readability = $this->core->get_option( 'check_readability_score', false );
+			// Check readability score if enabled (Pro)
 			if ( $check_readability ) {
 				$readability_result = $this->analyze_readability( $analysis );
 				$ai_data['readability_score'] = $readability_result['score'];
 				$ai_data['readability_feedback'] = $readability_result['feedback'];
 			}
 
-			// Check topic completeness if enabled
-			$check_topic_completeness = $this->core->get_option( 'check_topic_completeness', false );
-			if ( $check_topic_completeness ) {
+			// Check topic completeness if enabled (Pro)
+			if ( $check_topic ) {
 				$topic_result = $this->analyze_topic_completeness( $analysis );
 				$ai_data['topic_completeness'] = $topic_result['score'];
 				$ai_data['topic_feedback'] = $topic_result['feedback'];
 			}
 
-		} catch ( Exception $e ) {
-			error_log( 'SEO Engine AI Analysis Error: ' . $e->getMessage() );
+		} catch ( Throwable $e ) {
+			$this->ai_failed( 'analysis', $e );
+		}
+
+		// A failed analysis is not kept: cached for a week, the checks stayed "NA" long after the
+		// AI worked again (a provider outage, a model AI Engine could not read yet). The reason goes
+		// with the result, so the screen can say why instead of showing nothing.
+		if ( $this->ai_error ) {
+			$ai_data['ai_error'] = $this->ai_error;
+			return $ai_data;
 		}
 
 		// Cache the AI analysis results for 7 days (604800 seconds)
@@ -383,7 +454,7 @@ class Meow_MWSEO_Score {
 		global $mwai;
 
 		try {
-			$prompt = "Rate how well this title matches the main topic and content (0.0 to 1.0):\n\nTitle: {$analysis['title']}\n\nContent preview: " . substr( $analysis['content'], 0, 1000 ) . "\n\nRate from 0.0 (completely unrelated) to 1.0 (perfectly aligned). Be generous - if the title accurately describes what the content is about, give 0.9 or higher. Only give low scores if the title is misleading or about a different topic. Respond with ONLY a number.";
+			$prompt = "Rate how well this title matches the main topic and content (0.0 to 1.0):\n\nTitle: {$analysis['title']}\n\nContent preview: " . $this->truncate_at_sentence( $analysis['content'], 1000 ) . "\n\nRate from 0.0 (completely unrelated) to 1.0 (perfectly aligned). Be generous - if the title accurately describes what the content is about, give 0.9 or higher. Only give low scores if the title is misleading or about a different topic. Respond with ONLY a number.";
 
 			$result = $mwai->simpleFastTextQuery( $prompt );
 			$score = floatval( trim( $result ) );
@@ -392,8 +463,9 @@ class Meow_MWSEO_Score {
 			// Ensure it's between 0 and 1
 			return max( 0.0, min( 1.0, $score ) );
 
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
 			// Fallback: simple keyword overlap
+			$this->ai_failed( 'title match', $e, true );
 			return $this->simple_semantic_alignment( $analysis );
 		}
 	}
@@ -467,6 +539,28 @@ class Meow_MWSEO_Score {
 	}
 
 	/**
+	 * Truncate content at a sentence boundary to avoid feeding incomplete sentences to AI.
+	 */
+	private function truncate_at_sentence( $text, $max_chars = 1500 ) {
+		if ( mb_strlen( $text ) <= $max_chars ) {
+			return $text;
+		}
+		$truncated = mb_substr( $text, 0, $max_chars );
+		// Find last sentence-ending punctuation (.!?。）)
+		$last = max(
+			mb_strrpos( $truncated, '.' ) ?: 0,
+			mb_strrpos( $truncated, '!' ) ?: 0,
+			mb_strrpos( $truncated, '?' ) ?: 0,
+			mb_strrpos( $truncated, '。' ) ?: 0
+		);
+		// Only cut at sentence boundary if we keep at least 60% of the text
+		if ( $last > $max_chars * 0.6 ) {
+			return mb_substr( $truncated, 0, $last + 1 );
+		}
+		return $truncated;
+	}
+
+	/**
 	 * Analyze grammar and typos in content using AI
 	 */
 	private function analyze_grammar( $analysis ) {
@@ -477,14 +571,14 @@ class Meow_MWSEO_Score {
 		}
 
 		try {
-			// Sample content for analysis (first 1500 chars to avoid token limits)
-			$content_sample = substr( $analysis['content'], 0, 1500 );
+			// Sample content for analysis, truncated at sentence boundary
+			$content_sample = $this->truncate_at_sentence( $analysis['content'], 1500 );
 
 			if ( empty( $content_sample ) ) {
 				return ['score' => 100, 'feedback' => '']; // No content to analyze
 			}
 
-			$prompt = "Grammar check. Score 0-100. If < 80, list 2 issues max (e.g., 'Typo: teh→the'). Very brief.\n\nText:\n{$content_sample}\n\nJSON: {\"score\": X, \"feedback\": \"...\"}";
+			$prompt = "Grammar check. Score 0-100. Only flag clear mistakes: misspellings, broken syntax, wrong conjugations, missing words. Ignore stylistic choices, hyphenation preferences, word choice opinions, and formatting. The text may be truncated — do NOT flag the last sentence as incomplete. If < 80, list 2 issues max (e.g., 'Typo: teh→the'). Very brief.\n\nText:\n{$content_sample}\n\nJSON: {\"score\": X, \"feedback\": \"...\"}";
 
 			$response = $mwai->simpleFastTextQuery( $prompt );
 			$response = trim( $response );
@@ -509,14 +603,20 @@ class Meow_MWSEO_Score {
 
 			return ['score' => 'NA', 'feedback' => ''];
 
-		} catch ( Exception $e ) {
-			return ['score' => 'NA', 'feedback' => ''];
+		} catch ( Throwable $e ) {
+			return $this->ai_failed( 'grammar', $e );
 		}
 	}
 
 	/**
-	 * Analyze authenticity & originality using AI
-	 * Checks for AI-like patterns, generic phrasing, and originality
+	 * Analyze authenticity & originality using AI.
+	 *
+	 * Google's May 2026 AI Optimization Guide is explicit: "non-commodity"
+	 * content with a "unique point of view that stands out" is what wins.
+	 * The contrast Google gives is "7 Tips for First-Time Homebuyers"
+	 * (commodity, recycled) vs. "Why We Waived the Inspection & Saved Money"
+	 * (first-hand experience). This prompt scores on that exact axis, with
+	 * AI-template phrasing as a secondary penalty.
 	 */
 	private function analyze_authenticity_originality( $analysis ) {
 		global $mwai;
@@ -526,14 +626,19 @@ class Meow_MWSEO_Score {
 		}
 
 		try {
-			// Sample content for analysis (first 1500 chars)
-			$content_sample = substr( $analysis['content'], 0, 1500 );
+			$content_sample = $this->truncate_at_sentence( $analysis['content'], 1500 );
 
 			if ( empty( $content_sample ) ) {
 				return ['score' => 100, 'feedback' => ''];
 			}
 
-			$prompt = "Originality check. Score 0-100. If < 70, list 2 generic phrases max. Very brief.\n\nText:\n{$content_sample}\n\nJSON: {\"score\": X, \"feedback\": \"...\"}";
+			$prompt = "Score this post 0-100 on the commodity ↔ first-hand axis defined by Google's AI Optimization Guide:\n"
+				. "- 100: unique point of view, first-hand experience, specific details, real anecdotes (e.g. 'Why We Waived the Inspection & Saved Money')\n"
+				. "- 50: solid general advice, but mostly things anyone could write from research (e.g. '7 Tips for First-Time Homebuyers')\n"
+				. "- 0: recycled commodity content, full of AI-template phrases like 'In today's fast-paced world' or 'It's important to note that'\n"
+				. "Creative, literary, or poetic writing counts as first-hand. Be honest, not generous — generic content is the norm and should score in the 40-60 range.\n"
+				. "If < 70, give one sentence of feedback naming the specific weakness (commodity framing, missing personal angle, AI-template phrases, etc).\n\n"
+				. "Text:\n{$content_sample}\n\nJSON: {\"score\": X, \"feedback\": \"...\"}";
 
 			$response = $mwai->simpleFastTextQuery( $prompt );
 			$response = trim( $response );
@@ -558,8 +663,8 @@ class Meow_MWSEO_Score {
 
 			return ['score' => 'NA', 'feedback' => ''];
 
-		} catch ( Exception $e ) {
-			return ['score' => 'NA', 'feedback' => ''];
+		} catch ( Throwable $e ) {
+			return $this->ai_failed( 'originality', $e );
 		}
 	}
 
@@ -575,8 +680,7 @@ class Meow_MWSEO_Score {
 		}
 
 		try {
-			// Sample content for analysis (first 1500 chars)
-			$content_sample = substr( $analysis['content'], 0, 1500 );
+			$content_sample = $this->truncate_at_sentence( $analysis['content'], 1500 );
 
 			if ( empty( $content_sample ) ) {
 				return ['score' => 100, 'feedback' => ''];
@@ -607,8 +711,8 @@ class Meow_MWSEO_Score {
 
 			return ['score' => 'NA', 'feedback' => ''];
 
-		} catch ( Exception $e ) {
-			return ['score' => 'NA', 'feedback' => ''];
+		} catch ( Throwable $e ) {
+			return $this->ai_failed( 'engagement', $e );
 		}
 	}
 
@@ -631,10 +735,18 @@ class Meow_MWSEO_Score {
 				return 100;
 			}
 
-			// Sample first 2000 chars of HTML for analysis
-			$content_sample = substr( $content_html, 0, 2000 );
+			// Strip Gutenberg block comments (<!-- wp:xxx --> / <!-- /wp:xxx -->)
+			// so the AI sees actual HTML structure, not editor noise.
+			$clean_html = preg_replace( '/<!--\s*\/?wp:[^>]*-->\s*/', '', $content_html );
+			$clean_html = trim( $clean_html );
 
-			$prompt = "Analyze this HTML content for structure quality. Rate from 0-100 based on:\n\n- Heading hierarchy: Single H1, logical H2/H3 tree\n- Paragraph length: Average < 150-180 words, not wall-of-text\n- Scannability: Uses lists, short paragraphs, varied sentence length\n- Avoids keyword-stuffed headings\n- Good use of formatting for readability\n\nScoring:\n- 100 = Excellent structure, very scannable\n- 80-99 = Good structure with minor issues\n- 60-79 = Acceptable but could improve\n- 40-59 = Poor structure, hard to scan\n- 0-39 = Terrible structure, wall of text\n\nHTML:\n{$content_sample}\n\nRespond with ONLY a number between 0 and 100.";
+			if ( empty( $clean_html ) ) {
+				return 100;
+			}
+
+			$content_sample = mb_substr( $clean_html, 0, 3000, 'UTF-8' );
+
+			$prompt = "Analyze this HTML content structure. Rate from 0-100. Only penalize real problems:\n\n- Wall of text: no paragraphs or headings at all\n- Extremely long paragraphs (300+ words without a break)\n- Completely missing subheadings in long content (1000+ words)\n\nDo NOT penalize:\n- Articles that use normal paragraph lengths (even 100-200 words)\n- Content without bullet lists (lists are not required)\n- Literary, editorial, or photo-essay writing styles\n- Content that simply has fewer headings if paragraphs are reasonable\n\nMost well-structured articles should score 80+. Only give below 60 for genuinely hard-to-read walls of text.\n\nHTML:\n{$content_sample}\n\nRespond with ONLY a number between 0 and 100.";
 
 			$result = $mwai->simpleFastTextQuery( $prompt );
 			$result = trim( $result );
@@ -647,79 +759,70 @@ class Meow_MWSEO_Score {
 
 			return $score;
 
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
+			$this->ai_failed( 'structure', $e );
 			return 'NA';
 		}
 	}
 
 	/**
-	 * Analyze readability using Flesch Reading Ease + AI feedback
-	 * Can be calculated or AI-powered
+	 * Score Content Clarity (human skimmability).
+	 *
+	 * Delegates to Meow_MWSEO_Modules_Readability. The class name there is kept
+	 * for backwards compatibility (it used to be Flesch), but the actual scoring
+	 * is now structure + lists + sentence clarity — written for human readers
+	 * per Google's May 2026 AI guidance (which explicitly says no AI-specific
+	 * chunking is needed). Optional AI feedback appended on low scores when
+	 * AI Engine is available.
 	 */
 	private function analyze_readability( $analysis ) {
-		global $mwai;
+		global $mwseo_readability, $mwai;
 
-		// Calculate Flesch Reading Ease score (0-100)
-		// Higher score = easier to read
 		$content = $analysis['content'];
+		$content_html = $analysis['content_html'];
 
 		if ( empty( $content ) ) {
-			return ['score' => 100, 'feedback' => ''];
+			return [ 'score' => 100, 'feedback' => '' ];
 		}
 
-		// Count sentences (rough approximation)
-		$sentences = preg_split('/[.!?]+/', $content, -1, PREG_SPLIT_NO_EMPTY);
-		$sentence_count = count($sentences);
-
-		if ( $sentence_count === 0 ) return ['score' => 100, 'feedback' => ''];
-
-		// Count words
-		$word_count = $analysis['word_count'];
-		if ( $word_count === 0 ) return ['score' => 100, 'feedback' => ''];
-
-		// Count syllables (approximation: vowel groups)
-		$syllable_count = preg_match_all('/[aeiouy]+/i', $content);
-
-		// Flesch Reading Ease formula
-		// 206.835 - 1.015 * (words/sentences) - 84.6 * (syllables/words)
-		$avg_words_per_sentence = $word_count / $sentence_count;
-		$avg_syllables_per_word = $syllable_count / $word_count;
-
-		$flesch_score = 206.835 - (1.015 * $avg_words_per_sentence) - (84.6 * $avg_syllables_per_word);
-
-		// Normalize to 0-100 (Flesch can go negative or above 100)
-		$flesch_score = max(0, min(100, $flesch_score));
-
-		// Convert Flesch score to our scoring system
-		// 60-100 (easy to read) = 100 score
-		// 30-60 (fairly difficult) = 70 score
-		// 0-30 (very difficult) = 40 score
-		$score = 100;
-		if ( $flesch_score >= 60 ) {
-			$score = 100;
-		} elseif ( $flesch_score >= 30 ) {
-			// Linear interpolation between 70 and 100
-			$score = 70 + (($flesch_score - 30) / 30) * 30;
-		} else {
-			// Linear interpolation between 40 and 70
-			$score = 40 + ($flesch_score / 30) * 30;
+		// Defensive fallback if the global isn't wired (shouldn't happen in practice).
+		if ( !$mwseo_readability ) {
+			require_once dirname( __FILE__ ) . '/modules/readability.php';
+			$mwseo_readability = new Meow_MWSEO_Modules_Readability();
 		}
 
-		// Get AI feedback if score is low and AI is available
+		$result = $mwseo_readability->calculate_readability( $content_html );
+		$score = (int) ( $result['score'] ?? 0 );
+
+		// Build feedback from the suggestions the module produced.
 		$feedback = '';
-		if ( $score < 70 && $mwai ) {
-			try {
-				$content_sample = substr( $content, 0, 1500 );
-				$prompt = "Readability check. List 2 issues max. Very brief.\n\nText:\n{$content_sample}";
+		if ( !empty( $result['suggestions'] ) ) {
+			$feedback = implode( ' ', array_slice( $result['suggestions'], 0, 2 ) );
+		}
 
+		// Layer AI elaboration on top only when the score is genuinely weak.
+		// The module already explains "what to fix"; AI adds a sentence on "how".
+		if ( $score < 60 && $mwai ) {
+			try {
+				$content_sample = mb_substr( $content, 0, 1500, 'UTF-8' );
+				$baseline = $feedback ? "Specific issues found: {$feedback}" : '';
+				$prompt = "Suggest one concrete way to improve this post's structure or sentence clarity for human readers. One sentence. {$baseline}\n\nText:\n{$content_sample}";
 				$response = $mwai->simpleFastTextQuery( $prompt );
-				$feedback = $this->format_ai_feedback( trim( $response ) );
-			} catch ( Exception $e ) {
-				$feedback = '';
+				$ai_line = trim( $response );
+				if ( $ai_line !== '' ) {
+					$feedback = $this->format_ai_feedback( trim( ( $feedback ? $feedback . ' ' : '' ) . $ai_line ) );
+				}
+			} catch ( Throwable $e ) {
+				// Fall back to module suggestions; non-fatal.
+				$this->ai_failed( 'readability', $e, true );
 			}
 		}
 
-		return ['score' => $score, 'feedback' => $feedback];
+		return [
+			'score' => $score,
+			'feedback' => $feedback,
+			'breakdown' => $result['breakdown'] ?? null,
+		];
 	}
 
 	/**
@@ -735,13 +838,19 @@ class Meow_MWSEO_Score {
 
 		try {
 			$title = $analysis['title'];
-			$content_sample = substr( $analysis['content'], 0, 2000 );
+			$content_sample = $this->truncate_at_sentence( $analysis['content'], 6000 );
+			$this->core->log( "Analyzing topic completeness for '{$title}' with content sample length: " . mb_strlen( $content_sample ) );
 
 			if ( empty( $title ) || empty( $content_sample ) ) {
-				return ['score' => 100, 'feedback' => ''];
+				return ['score' => 'NA', 'feedback' => ''];
 			}
 
-			$prompt = "Topic coverage for '{$title}'. Score 0-100. If < 80, list 2 missing topics max. Very brief.\n\nContent:\n{$content_sample}\n\nJSON: {\"score\": X, \"feedback\": \"...\"}";
+			// The sample is capped, so say so: otherwise the model reads a partial post
+			// and reports the sections it never saw as missing.
+			$truncated = mb_strlen( $analysis['content'], 'UTF-8' ) > mb_strlen( $content_sample, 'UTF-8' );
+			$note = $truncated ? " Only the beginning of the post is shown, so never assume a later section is absent." : "";
+
+			$prompt = "Judge whether this post covers what a reader searching for '{$title}' would expect. Score 0-100.{$note} Be generous: a post that delivers on its title is 85 or higher. Go below 80 only if an essential subtopic is genuinely absent, not merely short. If coverage is fine, return an empty feedback string - do not invent gaps. Otherwise name at most 2 truly missing subtopics in one short sentence.\n\nContent:\n{$content_sample}\n\nJSON: {\"score\": X, \"feedback\": \"...\"}";
 
 			$response = $mwai->simpleTextQuery( $prompt, [ 'scope' => 'seo' ] );
 			$response = trim( $response );
@@ -766,8 +875,8 @@ class Meow_MWSEO_Score {
 
 			return ['score' => 'NA', 'feedback' => ''];
 
-		} catch ( Exception $e ) {
-			return ['score' => 'NA', 'feedback' => ''];
+		} catch ( Throwable $e ) {
+			return $this->ai_failed( 'topic', $e );
 		}
 	}
 
@@ -810,7 +919,7 @@ class Meow_MWSEO_Score {
 		$tests['title_exists'] = $this->test_title_exists( $analysis );
 		$tests['title_unique_sitewide'] = $this->test_title_unique( $post, $analysis );
 		$tests['title_length'] = $this->test_title_length( $post, $analysis );
-		$tests['slug_structure'] = $this->test_slug_structure( $analysis );
+		$tests['slug_structure'] = $this->test_slug_structure( $post, $analysis );
 		$tests['internal_links'] = $this->test_internal_links( $analysis );
 		$tests['external_link_present'] = $this->test_external_link_present( $analysis );
 		$tests['not_orphaned'] = $this->test_not_orphaned( $post, $analysis );
@@ -819,6 +928,7 @@ class Meow_MWSEO_Score {
 		// content_depth already calculated above
 		$tests['structure_quality'] = $this->test_structure_quality( $analysis );
 		$tests['meta_robots_tag'] = $this->test_meta_robots_tag( $post );
+		$tests['js_rendered_content'] = $this->test_js_rendered_content( $post, $analysis );
 
 		// Override ignored tests with perfect scores
 		$ignored_tests = get_post_meta( $post->ID, '_mwseo_ignored_tests', true );
@@ -889,23 +999,32 @@ class Meow_MWSEO_Score {
 	private function test_excerpt_length( $analysis ) {
 		if ( empty( $analysis['excerpt'] ) ) return 'NA'; // Can't check length if excerpt doesn't exist
 
-		$len = mb_strlen( $analysis['excerpt'] );
+		// Use display width (CJK chars count as 2) for consistent SERP measurement
+		$width = $this->core->get_display_width( $analysis['excerpt'] );
 
-		// Perfect: 80-160 characters
-		if ( $len >= 80 && $len <= 160 ) {
+		// Perfect: 80-160 display units
+		if ( $width >= 80 && $width <= 160 ) {
 			return 100; // No penalty
 		}
 
-		// Partial penalty: 50-79 or 161-220 characters
-		if ( ($len >= 50 && $len < 80) || ($len > 160 && $len <= 220) ) {
+		// Partial penalty: 50-79 or 161-220 display units
+		if ( ( $width >= 50 && $width < 80 ) || ( $width > 160 && $width <= 220 ) ) {
 			return 60; // Partial -3 pts penalty (60% = -3.2 of max 8)
 		}
 
-		// Full penalty: <50 or >220 characters
+		// Full penalty: <50 or >220 display units
 		return 0; // Full -8 pts penalty
 	}
 
 	private function test_alt_coverage( $analysis ) {
+		if( !$this->core->get_option( 'check_missing_alt_text', true ) ) {
+			return 'NA';
+		}
+
+		if ( empty( $analysis['images'] ) || !is_array( $analysis['images'] ) ) {
+			return 'NA';
+		}
+
 		$total_images = count( $analysis['images'] );
 
 		if ( $total_images === 0 ) return 'NA';
@@ -1091,6 +1210,11 @@ class Meow_MWSEO_Score {
 	private function test_title_unique( $post, $analysis ) {
 		global $wpdb;
 
+		// Only real content competes in search: skip menu items, builder layouts/templates, patterns, etc.
+		$types = get_post_types( array( 'public' => true ) );
+		unset( $types['attachment'] );
+		$types_sql = "'" . implode( "','", array_map( 'esc_sql', $types ) ) . "'";
+
 		// Check if Polylang is active and get the post's language
 		if ( function_exists( 'pll_get_post_language' ) ) {
 			$post_language = pll_get_post_language( $post->ID, 'slug' );
@@ -1106,6 +1230,7 @@ class Meow_MWSEO_Score {
 					WHERE p.post_title = %s
 					AND p.ID != %d
 					AND p.post_status = 'publish'
+					AND p.post_type IN ($types_sql)
 					AND tt.taxonomy = 'language'
 					AND t.slug = %s",
 					$analysis['title'], $post->ID, $post_language
@@ -1115,9 +1240,32 @@ class Meow_MWSEO_Score {
 			}
 		}
 
+		// Bogo keeps the language in the _locale meta rather than a taxonomy, so
+		// duplicates are scoped with a meta join instead.
+		if ( function_exists( 'bogo_get_post_locale' ) ) {
+			$locale = bogo_get_post_locale( $post->ID );
+			$default = function_exists( 'bogo_get_default_locale' ) ? bogo_get_default_locale() : null;
+			if ( $locale ) {
+				// Posts in the default language may have no _locale row at all.
+				$missing_is_default = ( $default && $locale === $default );
+				$count = $wpdb->get_var( $wpdb->prepare(
+					"SELECT COUNT(DISTINCT p.ID)
+					FROM $wpdb->posts p
+					LEFT JOIN $wpdb->postmeta pm ON pm.post_id = p.ID AND pm.meta_key = '_locale'
+					WHERE p.post_title = %s
+					AND p.ID != %d
+					AND p.post_status = 'publish'
+					AND p.post_type IN ($types_sql)
+					AND ( pm.meta_value = %s" . ( $missing_is_default ? " OR pm.meta_id IS NULL" : "" ) . " )",
+					$analysis['title'], $post->ID, $locale
+				) );
+				return $count == 0 ? 100 : 0;
+			}
+		}
+
 		// Fallback: check sitewide if no language plugin or post has no language
 		$count = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM $wpdb->posts WHERE post_title = %s AND ID != %d AND post_status = 'publish'",
+			"SELECT COUNT(*) FROM $wpdb->posts WHERE post_title = %s AND ID != %d AND post_status = 'publish' AND post_type IN ($types_sql)",
 			$analysis['title'], $post->ID
 		) );
 
@@ -1125,47 +1273,36 @@ class Meow_MWSEO_Score {
 	}
 
 	private function test_title_length( $post, $analysis ) {
-		$seo_title = get_post_meta( $post->ID, '_mwseo_title', true );
+		// Use display width (CJK chars count as 2) for consistent SERP measurement
+		$width = $this->core->get_display_width( $this->full_page_title( $post ) );
 
-		// Build the full rendered page title (as it appears in search results)
-		if ( !empty( $seo_title ) ) {
-			// SEO Title is set - this is already the full page title
-			$title = $seo_title;
-		} else {
-			// No override - construct the full page title with site name
-			$site_name = trim( get_bloginfo( 'name' ) );
-			$title = $analysis['title'] . " | " . $site_name;
-		}
+		if ( $width === 0 ) return 'NA'; // Can't check length if title doesn't exist
 
-		$len = mb_strlen( $title );
-
-		if ( $len === 0 ) return 'NA'; // Can't check length if title doesn't exist
-
-		// CJK override: For overwhelmingly CJK titles, use character-width check instead
-		if ( $this->mwseo_is_mostly_cjk( $title ) ) {
-			$width = mb_strwidth( $title, 'UTF-8' );
-			// Auto-pass up to 40 mb_strwidth characters for CJK titles
-			return $width <= 40 ? 100 : 80;
-		}
-
-		// Standard English path: 30–60 character range
+		// Thresholds in display units (works for all languages)
 		$min = $this->get_option( 'title_length_min', 30 );
-		$max = $this->get_option( 'title_length_max', 60 );
+		$max = $this->get_option( 'title_length_max', 75 );
 
-		return $this->score_length_range( $len, $min, $max );
+		return $this->score_length_range( $width, $min, $max );
 	}
 
-	private function test_slug_structure( $analysis ) {
+	private function test_slug_structure( $post, $analysis ) {
+		// The home page (static front page or blog index) has no meaningful slug
+		// to optimize, so it always passes.
+		if ( (int) get_option( 'page_on_front' ) === (int) $post->ID
+			|| (int) get_option( 'page_for_posts' ) === (int) $post->ID ) {
+			return 100;
+		}
+
 		$slug = $analysis['slug'];
 		$len = mb_strlen( $slug );
 		$words = explode( '-', $slug );
 		$word_count = count( $words );
 
 		// CJK override: For overwhelmingly CJK slugs, treat character count as word count
-		if ( $this->mwseo_is_mostly_cjk( $slug ) ) {
-			// Skip word-count rule for CJK slugs, just check length
-			// Auto-pass if shorter than 30 characters
-			return $len <= 30 ? 100 : 60;
+		if ( $this->core->is_mostly_cjk( $slug, 0.9 ) ) {
+			// Skip word-count rule for CJK slugs, just check display width
+			$width = $this->core->get_display_width( $slug );
+			return $width <= 30 ? 100 : 60;
 		}
 
 		// Standard English path: 2–6 hyphenated words
@@ -1193,7 +1330,7 @@ class Meow_MWSEO_Score {
 
 		// For substantial posts (300+ words), require at least 1 internal link
 		if ( $word_count >= 300 ) {
-			return $actual >= 1 ? 100 : 0;
+			return $actual >= 1 ? 100 : 30;
 		}
 
 		// For shorter posts, internal links are optional but recommended
@@ -1239,8 +1376,12 @@ class Meow_MWSEO_Score {
 			$has_schema = apply_filters( 'seo_engine_has_schema', false, $post );
 		}
 
-		// No schema at all → full -18 pts penalty
+		// No schema found — skip check if our own schema module is disabled
 		if ( !$has_schema ) {
+			$auto_schema = $this->get_option( 'auto_schema_enabled', true );
+			if ( !$auto_schema ) {
+				return 'NA';
+			}
 			return 0;
 		}
 
@@ -1334,6 +1475,135 @@ class Meow_MWSEO_Score {
 		return 100; // No penalty
 	}
 
+	/**
+	 * Test whether the post's main content is present in the raw HTML response,
+	 * or whether it only appears after JavaScript runs.
+	 *
+	 * Google's May 2026 AI Optimization Guide is explicit: JavaScript-rendered
+	 * content "isn't blocked from crawlers" is acknowledged as more complex and
+	 * a real risk — content that only renders client-side may not be indexed
+	 * reliably. This check fetches the post's permalink with wp_remote_get and
+	 * verifies that a sample of the post body actually appears in the raw HTML.
+	 *
+	 * Result is cached per-post for 24h via transient to avoid hammering the
+	 * server on bulk scans.
+	 *
+	 * Returns 100 (pass), 0 (fail), or 'NA' (skipped — draft, password-protected,
+	 * empty content, fetch failed, etc).
+	 */
+	private function test_js_rendered_content( $post, $analysis ) {
+		// Only check published posts on a public URL.
+		if ( $post->post_status !== 'publish' ) {
+			return 'NA';
+		}
+		if ( !empty( $post->post_password ) ) {
+			return 'NA';
+		}
+
+		$content = $analysis['content'] ?? '';
+		// Strip shortcodes BEFORE stripping tags — otherwise shortcode tokens
+		// (which expand to different HTML when rendered) would pollute the sample
+		// and cause false positives on shortcode-heavy posts.
+		$plain = trim( preg_replace( '/\s+/u', ' ', wp_strip_all_tags( strip_shortcodes( $content ) ) ) );
+		if ( mb_strlen( $plain, 'UTF-8' ) < 80 ) {
+			// Not enough text to build a reliable signature.
+			return 'NA';
+		}
+
+		$cache_key = 'mwseo_js_render_' . $post->ID . '_'
+			. md5( self::cache_version() . '|' . $post->post_modified . $post->post_content );
+		$cached = get_transient( $cache_key );
+		if ( $cached === 'pass' ) return 100;
+		if ( $cached === 'fail' ) return 0;
+		if ( $cached === 'na' ) return 'NA';
+
+		$permalink = get_permalink( $post );
+		if ( empty( $permalink ) ) {
+			set_transient( $cache_key, 'na', DAY_IN_SECONDS );
+			return 'NA';
+		}
+
+		$response = wp_remote_get( $permalink, [
+			'timeout'   => 8,
+			'sslverify' => false,
+			'headers'   => [ 'User-Agent' => 'Mozilla/5.0 (compatible; SEOEngineBot/1.0; +https://meowapps.com/seo-engine)' ],
+		] );
+
+		if ( is_wp_error( $response ) || wp_remote_retrieve_response_code( $response ) !== 200 ) {
+			set_transient( $cache_key, 'na', HOUR_IN_SECONDS ); // Retry sooner if fetch failed.
+			return 'NA';
+		}
+
+		$html = wp_remote_retrieve_body( $response );
+		if ( empty( $html ) ) {
+			set_transient( $cache_key, 'na', HOUR_IN_SECONDS );
+			return 'NA';
+		}
+
+		// Strip the rendered HTML to plain text so we compare apples to apples
+		// (Gutenberg / shortcodes / theme wrappers all get unwrapped).
+		$rendered_plain = trim( preg_replace( '/\s+/u', ' ', wp_strip_all_tags( $html ) ) );
+
+		// Measure how much of the post's text actually appears in the rendered page.
+		// We do NOT compare exact character windows: the_content applies wptexturize
+		// (straight quotes -> curly, -- -> –), decodes/encodes entities, and joins blocks
+		// tag-adjacently (no space), so verbatim windows spuriously mismatch on
+		// content-dense server-rendered pages. Comparing normalized *words* instead is
+		// immune to all of that while still catching a genuinely empty SPA <body>.
+		$post_norm     = mb_strtolower( html_entity_decode( $plain, ENT_QUOTES | ENT_HTML5, 'UTF-8' ), 'UTF-8' );
+		$rendered_norm = mb_strtolower( html_entity_decode( $rendered_plain, ENT_QUOTES | ENT_HTML5, 'UTF-8' ), 'UTF-8' );
+
+		preg_match_all( '/[\p{L}\p{N}]{2,}/u', $post_norm, $m_post );
+		$post_tokens = array_unique( $m_post[0] );
+
+		if ( count( $post_tokens ) >= 12 ) {
+			// Space-delimited languages: fraction of the post's distinct words present.
+			preg_match_all( '/[\p{L}\p{N}]{2,}/u', $rendered_norm, $m_rendered );
+			$rendered_tokens = array_flip( $m_rendered[0] );
+			$found = 0;
+			foreach ( $post_tokens as $token ) {
+				if ( isset( $rendered_tokens[ $token ] ) ) {
+					$found++;
+				}
+			}
+			$coverage = $found / count( $post_tokens );
+		}
+		else {
+			// Token-sparse text (e.g. CJK, which has no word boundaries): compare the set
+			// of adjacent-character pairs over the whitespace-stripped text instead.
+			$post_chars     = preg_split( '//u', preg_replace( '/\s+/u', '', $post_norm ), -1, PREG_SPLIT_NO_EMPTY );
+			$rendered_chars = preg_split( '//u', preg_replace( '/\s+/u', '', $rendered_norm ), -1, PREG_SPLIT_NO_EMPTY );
+			if ( count( $post_chars ) < 20 ) {
+				set_transient( $cache_key, 'na', DAY_IN_SECONDS );
+				return 'NA';
+			}
+			$make_bigrams = function( $chars ) {
+				$bigrams = [];
+				$n = count( $chars );
+				for ( $i = 0; $i < $n - 1; $i++ ) {
+					$bigrams[ $chars[ $i ] . $chars[ $i + 1 ] ] = true;
+				}
+				return $bigrams;
+			};
+			$post_bigrams     = $make_bigrams( $post_chars );
+			$rendered_bigrams = $make_bigrams( $rendered_chars );
+			$found = 0;
+			foreach ( array_keys( $post_bigrams ) as $bigram ) {
+				if ( isset( $rendered_bigrams[ $bigram ] ) ) {
+					$found++;
+				}
+			}
+			$coverage = $found / count( $post_bigrams );
+		}
+
+		// A server-rendered page scores ~0.9+; a JS-injected SPA body scores near 0.
+		// Require at least half the content present, which tolerates cache drift and
+		// minor edits while still flagging content that only appears after JS runs.
+		$pass = ( $coverage >= 0.5 );
+		set_transient( $cache_key, $pass ? 'pass' : 'fail', DAY_IN_SECONDS );
+		return $pass ? 100 : 0;
+	}
+
 	// ========================================
 	// PILLAR CALCULATIONS
 	// ========================================
@@ -1398,33 +1668,230 @@ class Meow_MWSEO_Score {
 		return $applied;
 	}
 
+	/**
+	 * Maps each issue type to a fix tier, used by the Bulk SEO experience.
+	 *   ai_tier1 = cheap & safe AI fixes (the v1 bulk set)
+	 *   ai_tier2 = heavier / costlier AI fixes (internal links, image generation)
+	 *   anything not listed = 'manual' (detected, not auto-fixable in bulk yet)
+	 * Keep ai_tier1 + ai_tier2 in sync with the implemented Magic Fix types.
+	 */
+	public function get_fix_tiers() {
+		return [
+			'excerpt_exists'        => 'ai_tier1',
+			'excerpt_length'        => 'ai_tier1',
+			'title_length'          => 'ai_tier1',
+			'grammar_typos'         => 'ai_tier1',
+			'alt_coverage'          => 'ai_tier1',
+			'internal_links'        => 'ai_tier2',
+			'featured_image'        => 'ai_tier2',
+			'external_link_present' => 'ai_tier2',
+		];
+	}
+
+	/**
+	 * Site-wide aggregation of failing tests across already-analyzed posts.
+	 * Shared by the MCP get_issues tool and the /aggregate_issues REST endpoint so
+	 * both stay in sync. Reuses the applied penalties already stored per post
+	 * (_mwseo_analysis['penalties']) so projected score lift needs no recompute.
+	 *
+	 * @param array $args { post_type[], status, language, sample_size }
+	 * @return array { posts_scanned, posts_with_issues, average_score, sample_size, top_failing_tests[] }
+	 */
+	public function aggregate_issues( $args = [] ) {
+		global $wpdb;
+
+		$post_types  = !empty( $args['post_type'] ) ? (array) $args['post_type']
+			: (array) $this->get_option( 'select_post_types', ['post', 'page'] );
+		$status      = !empty( $args['status'] ) ? $args['status'] : 'any';
+		$lang        = isset( $args['language'] ) ? (string) $args['language'] : '';
+		$sample_size = isset( $args['sample_size'] ) ? max( 100, min( 50000, (int) $args['sample_size'] ) ) : 5000;
+
+		$query_args = [
+			'post_type'      => $post_types,
+			'post_status'    => $status === 'any' ? ['publish', 'future', 'draft', 'pending', 'private'] : (array) $status,
+			'posts_per_page' => $sample_size,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+			'orderby'        => 'ID',
+			'order'          => 'DESC',
+			// Only posts that have actually been analyzed.
+			'meta_query'     => [ [ 'key' => '_mwseo_analysis', 'compare' => 'EXISTS' ] ],
+		];
+		$query_args = $this->core->apply_language_filter( $query_args, $lang );
+
+		$ids = get_posts( $query_args );
+
+		$tiers         = $this->get_fix_tiers();
+		$max_penalties = $this->defaults['penalties'];
+		$test_data     = [];
+		$posts_scanned = 0;
+		$posts_with_issues = 0;
+		$score_sum     = 0;
+		$last_analyzed = 0;
+		$distribution  = [ 'excellent' => 0, 'great' => 0, 'fine' => 0, 'poor' => 0, 'weak' => 0 ];
+
+		if ( !empty( $ids ) ) {
+			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+			$rows = $wpdb->get_results( $wpdb->prepare(
+				"SELECT post_id, meta_value FROM {$wpdb->postmeta}
+				 WHERE meta_key = '_mwseo_analysis' AND post_id IN ($placeholders)",
+				$ids
+			) );
+
+			foreach ( $rows as $row ) {
+				$analysis = maybe_unserialize( $row->meta_value );
+				if ( !is_array( $analysis ) || !isset( $analysis['tests'] ) ) continue;
+
+				$posts_scanned++;
+				if ( isset( $analysis['timestamp'] ) ) $last_analyzed = max( $last_analyzed, (int) $analysis['timestamp'] );
+				$overall = isset( $analysis['overall'] ) ? (float) $analysis['overall'] : 0;
+				$score_sum += $overall;
+				if ( $overall >= 90 )      $distribution['excellent']++;
+				else if ( $overall >= 75 ) $distribution['great']++;
+				else if ( $overall >= 50 ) $distribution['fine']++;
+				else if ( $overall >= 26 ) $distribution['poor']++;
+				else                       $distribution['weak']++;
+				$applied = ( isset( $analysis['penalties'] ) && is_array( $analysis['penalties'] ) ) ? $analysis['penalties'] : [];
+				$had_issue = false;
+
+				foreach ( $analysis['tests'] as $test_name => $score ) {
+					if ( $score === 'NA' || !is_numeric( $score ) || $score >= 70 ) continue;
+					$had_issue = true;
+					$severity = $score < 40 ? 'high' : 'medium';
+
+					if ( !isset( $test_data[ $test_name ] ) ) {
+						$test_data[ $test_name ] = [
+							'test'                => $test_name,
+							'count'               => 0,
+							'high'                => 0,
+							'medium'              => 0,
+							'sample_post_ids'     => [],
+							'sum_applied_penalty' => 0.0,
+							'tier'                => $tiers[ $test_name ] ?? 'manual',
+						];
+					}
+					$test_data[ $test_name ]['count']++;
+					$test_data[ $test_name ][ $severity ]++;
+					if ( count( $test_data[ $test_name ]['sample_post_ids'] ) < 5 ) {
+						$test_data[ $test_name ]['sample_post_ids'][] = (int) $row->post_id;
+					}
+					// Reuse stored applied penalty; fall back to the formula for older analyses.
+					$pen = isset( $applied[ $test_name ] ) ? (float) $applied[ $test_name ]
+						: ( ( $max_penalties[ $test_name ] ?? 0 ) * ( 100 - $score ) / 100 );
+					$test_data[ $test_name ]['sum_applied_penalty'] += $pen;
+				}
+
+				if ( $had_issue ) $posts_with_issues++;
+			}
+		}
+
+		foreach ( $test_data as &$t ) {
+			$t['sum_applied_penalty'] = round( $t['sum_applied_penalty'], 1 );
+			$t['projected_avg_lift']  = $posts_scanned > 0 ? round( $t['sum_applied_penalty'] / $posts_scanned, 1 ) : 0;
+			$t['fixable']             = in_array( $t['tier'], ['ai_tier1', 'ai_tier2'], true );
+		}
+		unset( $t );
+
+		usort( $test_data, function ( $a, $b ) { return $b['count'] - $a['count']; } );
+
+		$total_issues = 0;
+		foreach ( $test_data as $t ) { $total_issues += $t['count']; }
+
+		// Total posts of these types (any non-trash status), so the UI can show "analyzed X of Y".
+		$posts_total = 0;
+		foreach ( $post_types as $pt ) {
+			$counts = wp_count_posts( $pt );
+			if ( $counts ) {
+				$posts_total += (int) $counts->publish + (int) $counts->future + (int) $counts->draft
+					+ (int) $counts->pending + (int) $counts->private;
+			}
+		}
+
+		return [
+			'posts_scanned'     => $posts_scanned,
+			'posts_total'       => $posts_total,
+			'posts_with_issues' => $posts_with_issues,
+			'total_issues'      => $total_issues,
+			'average_score'     => $posts_scanned > 0 ? round( $score_sum / $posts_scanned, 1 ) : 0,
+			'last_analyzed'     => $last_analyzed ?: null,
+			'distribution'      => $distribution,
+			'sample_size'       => $sample_size,
+			'top_failing_tests' => array_values( $test_data ),
+		];
+	}
+
+	/**
+	 * Returns the analyzed posts that are failing a specific test, with each post's
+	 * applied penalty (= the per-post score it would recover). Used by the Bulk SEO
+	 * "fix this issue everywhere" flow to build its work-list and review deltas.
+	 *
+	 * @param string $test The test/issue key (e.g. excerpt_length)
+	 * @param array  $args { post_type[], status, language, limit }
+	 * @return array { test, total, posts[] }
+	 */
+	public function get_posts_failing_test( $test, $args = [] ) {
+		$post_types = !empty( $args['post_type'] ) ? (array) $args['post_type']
+			: (array) $this->get_option( 'select_post_types', ['post', 'page'] );
+		$status = !empty( $args['status'] ) ? $args['status'] : 'any';
+		$lang   = isset( $args['language'] ) ? (string) $args['language'] : '';
+		$limit  = isset( $args['limit'] ) ? max( 1, min( 2000, (int) $args['limit'] ) ) : 1000;
+
+		$query_args = [
+			'post_type'      => $post_types,
+			'post_status'    => $status === 'any' ? ['publish', 'future', 'draft', 'pending', 'private'] : (array) $status,
+			'posts_per_page' => $limit,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+			'orderby'        => 'ID',
+			'order'          => 'DESC',
+			'meta_query'     => [ [ 'key' => '_mwseo_analysis', 'compare' => 'EXISTS' ] ],
+		];
+		$query_args = $this->core->apply_language_filter( $query_args, $lang );
+
+		$ids = get_posts( $query_args );
+		$posts = [];
+
+		if ( !empty( $ids ) ) {
+			update_meta_cache( 'post', $ids );
+			foreach ( $ids as $pid ) {
+				$analysis = get_post_meta( $pid, '_mwseo_analysis', true );
+				if ( !is_array( $analysis ) || !isset( $analysis['tests'][ $test ] ) ) continue;
+				$score = $analysis['tests'][ $test ];
+				if ( $score === 'NA' || !is_numeric( $score ) || $score >= 70 ) continue;
+
+				$applied = isset( $analysis['penalties'][ $test ] ) ? (float) $analysis['penalties'][ $test ]
+					: ( ( $this->defaults['penalties'][ $test ] ?? 0 ) * ( 100 - $score ) / 100 );
+				$p = get_post( $pid );
+
+				// Current value for the field this test targets, so the proposals table can
+				// show "before → after" inline (title and meta-description fixes).
+				$current = '';
+				if ( in_array( $test, ['title_length', 'title_exists', 'title_unique_sitewide'], true ) ) {
+					$seo_title = $p ? $this->core->get_analyzed_seo_title( $p ) : '';
+					$current = $seo_title !== '' ? $seo_title : ( $p ? $p->post_title : '' );
+				} else if ( in_array( $test, ['excerpt_exists', 'excerpt_length'], true ) ) {
+					$current = $p ? $this->core->get_analyzed_seo_excerpt( $p ) : '';
+				}
+
+				$posts[] = [
+					'id'         => (int) $pid,
+					'title'      => $p ? $p->post_title : ( '#' . $pid ),
+					'current'    => $current,
+					'score'      => isset( $analysis['overall'] ) ? (int) $analysis['overall'] : null,
+					'test_score' => (int) $score,
+					'penalty'    => round( $applied, 1 ),
+					'edit_url'   => get_edit_post_link( $pid, 'raw' ),
+					'noindex'    => $this->core->is_post_noindexed( $pid ),
+				];
+			}
+		}
+
+		return [ 'test' => $test, 'total' => count( $posts ), 'posts' => $posts ];
+	}
+
 	// ========================================
 	// HELPER FUNCTIONS
 	// ========================================
-
-	/**
-	 * Detect if text is mostly CJK (Chinese, Japanese, Korean)
-	 * @param string $text Text to analyze
-	 * @param float $threshold Ratio threshold (default 0.9 = 90%)
-	 * @return bool True if text is ≥90% CJK characters
-	 */
-	private function mwseo_is_mostly_cjk( $text, $threshold = 0.9 ) {
-		if ( empty( $text ) ) {
-			return false;
-		}
-
-		$text_length = mb_strlen( $text, 'UTF-8' );
-		if ( $text_length === 0 ) {
-			return false;
-		}
-
-		// Count CJK characters (Han/Chinese, Hiragana, Katakana, Hangul/Korean)
-		preg_match_all( '/[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]/u', $text, $matches );
-		$cjk_count = count( $matches[0] );
-
-		$ratio = $cjk_count / $text_length;
-		return $ratio >= $threshold;
-	}
 
 	private function calculate_recommended_length( $intent, $current_word_count ) {
 		// Define ideal ranges for each intent type
@@ -1499,9 +1966,7 @@ class Meow_MWSEO_Score {
 	}
 
 	private function is_noindexed( $post ) {
-		// Check if post has noindex meta
-		$robots = get_post_meta( $post->ID, '_mwseo_robots', true );
-		return strpos( $robots, 'noindex' ) !== false;
+		return $this->core->is_post_noindexed( $post->ID );
 	}
 
 	private function is_orphaned( $post ) {
@@ -1509,14 +1974,48 @@ class Meow_MWSEO_Score {
 		// Simplified: check if post appears in any other post's content
 		global $wpdb;
 
+		static $cache = [];
+		if ( isset( $cache[$post->ID] ) ) {
+			return $cache[$post->ID];
+		}
+
+		if ( in_array( (int) $post->ID, $this->core->get_page_list_linked_ids(), true ) ) {
+			return $cache[$post->ID] = false;
+		}
+
 		$permalink = get_permalink( $post->ID );
+		$patterns = [ $permalink ];
+
+		// Also check common relative URL forms: root-relative paths and query strings.
+		$parsed = parse_url( $permalink );
+		if ( !empty( $parsed['path'] ) && $parsed['path'] !== '/' ) {
+			$patterns[] = $parsed['path'];
+			$path_without_trailing_slash = rtrim( $parsed['path'], '/' );
+			if ( $path_without_trailing_slash !== $parsed['path'] ) {
+				$patterns[] = $path_without_trailing_slash;
+			}
+		}
+		
+		$patterns[] = '?p=' . $post->ID;
+		
+		$patterns = array_unique( array_filter( $patterns ) );
+
+		$likes = [];
+		$args = [ $post->ID ];
+		foreach ( $patterns as $pattern ) {
+			$likes[] = 'post_content LIKE %s';
+			$args[] = '%' . $wpdb->esc_like( $pattern ) . '%';
+		}
+
 		$count = $wpdb->get_var( $wpdb->prepare(
-			"SELECT COUNT(*) FROM $wpdb->posts WHERE ID != %d AND post_status = 'publish' AND post_content LIKE %s",
-			$post->ID,
-			'%' . $wpdb->esc_like( $permalink ) . '%'
+			"SELECT COUNT(*) FROM $wpdb->posts WHERE ID != %d AND post_status = 'publish' AND (" . implode( ' OR ', $likes ) . ")",
+			...$args
 		) );
 
-		return $count == 0;
+		$is_orphaned = ( $count == 0 );
+		$cache[$post->ID] = $is_orphaned;
+
+		return $is_orphaned;
 	}
 
 	private function has_canonical( $post ) {
@@ -1635,6 +2134,7 @@ class Meow_MWSEO_Score {
 
 		// Get current analysis data
 		$analysis = $this->analyze_post( $post );
+		$this->ai_error = null;
 
 		try {
 			switch ( $step ) {
@@ -1684,8 +2184,8 @@ class Meow_MWSEO_Score {
 				default:
 					return false;
 			}
-		} catch ( Exception $e ) {
-			error_log( 'SEO Engine AI Step Error (' . $step . '): ' . $e->getMessage() );
+		} catch ( Throwable $e ) {
+			$this->ai_failed( $step, $e );
 			return false;
 		}
 	}
@@ -1696,7 +2196,7 @@ class Meow_MWSEO_Score {
 	private function run_summary_step( $post, $analysis ) {
 		global $mwai;
 
-		$summary_prompt = "Analyze this content and provide:\n1. A one-sentence summary (max 90 chars)\n2. Content intent (choose one: QuickAnswer, Guide, HowTo, Product, Local, News, or General)\n3. Key entities/topics (max 5)\n\nTitle: {$analysis['title']}\nContent: " . substr( $analysis['content'], 0, 1000 ) . "\n\nRespond in JSON format: {\"summary\": \"...\", \"intent\": \"...\", \"entities\": [...], \"confidence\": 0.0-1.0}";
+		$summary_prompt = "Analyze this content and provide:\n1. A one-sentence summary (max 90 chars)\n2. Content intent (choose one: QuickAnswer, Guide, HowTo, Product, Local, News, or General)\n3. Key entities/topics (max 5)\n\nTitle: {$analysis['title']}\nContent: " . $this->truncate_at_sentence( $analysis['content'], 1000 ) . "\n\nRespond in JSON format: {\"summary\": \"...\", \"intent\": \"...\", \"entities\": [...], \"confidence\": 0.0-1.0}";
 
 		$response = $mwai->simpleTextQuery( $summary_prompt, [ 'scope' => 'seo' ] );
 
@@ -1761,6 +2261,9 @@ class Meow_MWSEO_Score {
 			update_post_meta( $post_id, '_mwseo_score', $result['overall'] );
 			update_post_meta( $post_id, '_mwseo_analysis', $result );
 		}
+
+		// A fresh analysis means fresh diagnoses; cached AI improvement plans are stale now.
+		delete_post_meta( $post_id, '_mwseo_improve_plans' );
 
 		return true;
 	}

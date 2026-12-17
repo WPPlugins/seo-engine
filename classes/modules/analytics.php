@@ -24,7 +24,13 @@ class Meow_MWSEO_Modules_Analytics
 		"Anthropic-Claude",
 		"anthropic-ai",
 
-		// Google
+		// Google — variants MUST come before the generic "Googlebot" entry,
+		// because is_ai_agent() returns the first substring match and breaks.
+		"Googlebot-Image",
+		"Googlebot-News",
+		"Googlebot-Video",
+		"Googlebot-Mobile",
+		"Googlebot",
 		"Google-Extended",
 		"Bard-AI",
 		"Gemini-AI",
@@ -113,6 +119,32 @@ class Meow_MWSEO_Modules_Analytics
 			add_filter( 'the_content', [ $this, 'inject_ai_agent_instructions' ], 10, 1 );
 		}
 
+		// Both logs grew forever (17 MB of bot rows in a year on meowapps.com), so prune them daily.
+		add_action( 'mwseo_prune_analytics', [ $this, 'prune_old_rows' ] );
+		if ( !wp_next_scheduled( 'mwseo_prune_analytics' ) ) {
+			wp_schedule_event( time() + 3600, 'daily', 'mwseo_prune_analytics' );
+		}
+	}
+
+	public function prune_old_rows() {
+		$days = intval( $this->core->get_option( 'analytics_retention_days', 365 ) );
+		if ( $days <= 0 ) {
+			return;
+		}
+		global $wpdb;
+		// Small batches so a large table is never locked for long; anything left over goes on the next run.
+		$batch = 5000;
+		foreach ( [ $this->ai_agents_table, $this->table_name ] as $table ) {
+			for ( $i = 0; $i < 40; $i++ ) {
+				$deleted = $wpdb->query( $wpdb->prepare(
+					"DELETE FROM $table WHERE visit_date < DATE_SUB( NOW(), INTERVAL %d DAY ) LIMIT %d",
+					$days, $batch
+				) );
+				if ( !$deleted || $deleted < $batch ) {
+					break;
+				}
+			}
+		}
 	}
 
 	private function maybe_create_analytics_table()
@@ -309,6 +341,12 @@ class Meow_MWSEO_Modules_Analytics
 		$user_ip = $this->get_user_ip();
 		$user_agent = $_SERVER['HTTP_USER_AGENT'] ?? '';
 		$referer = $_SERVER['HTTP_REFERER'] ?? '';
+
+		// Referral spam fakes the referer to plant its domain in your reports; don't record it.
+		if ( $this->is_spam_referer( $referer ) ) {
+			return false;
+		}
+
 		$is_logged_in = is_user_logged_in() ? 1 : 0;
 		$user_id = $this->get_current_user_id();
 		// Generate session-like ID without starting PHP sessions (which break caching)
@@ -455,11 +493,64 @@ class Meow_MWSEO_Modules_Analytics
 		return false;
 	}
 
+	// Splits the tracked bot list into meaningful groups: classic search-index crawlers,
+	// link-preview bots, and everything else (AI assistants, trainers, answer engines).
+	public function get_bots_by_type( $type )
+	{
+		$search = array( 'Googlebot-Image', 'Googlebot-News', 'Googlebot-Video', 'Googlebot-Mobile', 'Googlebot', 'bingbot' );
+		$preview = array( 'Slackbot', 'FacebookBot', 'meta-webindexer' );
+		if ( $type === 'search' ) return $search;
+		if ( $type === 'ai' ) return array_values( array_diff( $this->ai_agents, $search, $preview ) );
+		return $this->ai_agents;
+	}
+
+	// Known referral-spam domains: these bots fake the Referer header to plant their domain
+	// in your reports, polluting every aggregate. Extensible via the mwseo_spam_referrers filter.
+	private function get_spam_referrers()
+	{
+		$spam = array(
+			'trafficheap.cc', 'semalt.com', 'buttons-for-website.com', 'best-seo-offer.com',
+			'100dollars-seo.com', 'success-seo.com', 'videos-for-your-business.com',
+			'seo-platform.com', 'rankings-analytics.com', 'event-tracking.com',
+			'free-share-buttons.com', 'get-free-traffic-now.com', 'trafficbot.life',
+			'bottraffic.live', 'traffic2cash.xyz', 'site-auditor.online',
+		);
+		return apply_filters( 'mwseo_spam_referrers', $spam );
+	}
+
+	private function is_spam_referer( $referer )
+	{
+		if ( empty( $referer ) ) return false;
+		$host = strtolower( (string) parse_url( $referer, PHP_URL_HOST ) );
+		if ( $host === '' ) return false;
+		$host = preg_replace( '/^www\./', '', $host );
+		foreach ( $this->get_spam_referrers() as $domain ) {
+			if ( $host === $domain || substr( $host, -strlen( '.' . $domain ) ) === '.' . $domain ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// SQL fragment excluding visits whose stored referer is on the spam blocklist, so reports
+	// stay honest even for visits recorded before the record-time filter existed.
+	// $column is internal only (fixed values like 'referer' / 'a.referer'), never user input.
+	private function spam_referer_sql( $column = 'referer' )
+	{
+		global $wpdb;
+		$parts = array();
+		foreach ( $this->get_spam_referrers() as $domain ) {
+			$parts[] = $wpdb->prepare( "$column NOT LIKE %s", '%' . $wpdb->esc_like( $domain ) . '%' );
+		}
+		if ( empty( $parts ) ) return '1=1';
+		// NULL-safe: "NULL NOT LIKE x" is NULL (falsy), which would silently drop
+		// direct visits that have no referer at all.
+		return "($column IS NULL OR $column = '' OR (" . implode( ' AND ', $parts ) . '))';
+	}
+
 	// TODO [2025]: Refactor to unified analytics provider interface
 	public function get_analytics_data( $args = array() )
 	{
-		global $wpdb;
-
 		$defaults = array(
 			'post_id' => null,
 			'start_date' => null,
@@ -470,8 +561,37 @@ class Meow_MWSEO_Modules_Analytics
 
 		$args = wp_parse_args( $args, $defaults );
 
+		// A per-post series can only come from our own table, since the remote providers
+		// are queried by path, not by post ID. Site-wide series follow the Display Source.
+		if ( !empty( $args['post_id'] ) ) {
+			return $this->get_private_analytics_data( $args );
+		}
+
+		switch ( $this->core->get_option( 'analytics_method', 'private' ) ) {
+			case 'google':
+				return $this->core->get_google_analytics_data( $args );
+
+			case 'plausible':
+				return $this->core->get_plausible_analytics_data( $args );
+
+			case 'matomo':
+				return $this->core->get_matomo_analytics_data( $args );
+
+			case 'none':
+				return array();
+
+			case 'private':
+			default:
+				return $this->get_private_analytics_data( $args );
+		}
+	}
+
+	private function get_private_analytics_data( $args )
+	{
+		global $wpdb;
+
 		// So we can construct the WHERE clause dynamically
-		$where_conditions = array( '1=1' );
+		$where_conditions = array( $this->spam_referer_sql() );
 		$where_values = array();
 
 		if ( $args['post_id'] ) {
@@ -527,6 +647,217 @@ class Meow_MWSEO_Modules_Analytics
 	}
 
 	// TODO [2025]: Refactor to unified analytics provider interface
+	public function get_post_analytics( $post_id, $page_path, $start_date = null, $end_date = null )
+	{
+		$analytics_method = $this->core->get_option( 'analytics_method', 'private' );
+
+		switch ( $analytics_method ) {
+			case 'google':
+				return $this->core->get_google_analytics_post_analytics( $page_path, $start_date, $end_date );
+
+			case 'plausible':
+				return $this->core->get_plausible_analytics_post_analytics( $page_path, $start_date, $end_date );
+
+			case 'matomo':
+				return $this->core->get_matomo_analytics_post_analytics( $page_path, $start_date, $end_date );
+
+			case 'none':
+				return array();
+
+			case 'private':
+			default:
+				global $wpdb;
+
+				$where_conditions = array( 'a.post_id = %d', $this->spam_referer_sql( 'a.referer' ) );
+				$where_values = array( $post_id );
+
+				if ( $start_date ) {
+					$where_conditions[] = 'a.visit_date >= %s';
+					$where_values[] = $start_date;
+				}
+
+				if ( $end_date ) {
+					$where_conditions[] = 'a.visit_date <= %s';
+					$where_values[] = $end_date . ' 23:59:59';
+				}
+
+				$where_clause = implode( ' AND ', $where_conditions );
+
+				$sql = "SELECT
+					COUNT(*) as visits,
+					COUNT(DISTINCT a.user_ip) as unique_visitors
+					FROM $this->table_name a
+					WHERE $where_clause";
+
+				$query = $wpdb->prepare( $sql, ...$where_values );
+				$row = $wpdb->get_row( $query, ARRAY_A );
+
+				if ( !$row || ( (int) $row['visits'] === 0 ) ) {
+					return array();
+				}
+
+				return array(
+					'visits' => (int) $row['visits'],
+					'unique_visitors' => (int) $row['unique_visitors'],
+					'page_path' => $page_path
+				);
+		}
+	}
+
+	/**
+	 * Batched per-post daily UNIQUE-visitor series for the last $days, for the Content SEO sparklines.
+	 * Uses whatever the user picked as Display Source (analytics_method). One batched call/query for
+	 * the whole list (never one per post). Returns: [ post_id => [ ['date'=>Y-m-d,'visitors'=>int], ... ] ]
+	 * with a zero-filled date axis so every sparkline has the same length.
+	 */
+	public function get_posts_visitor_series( $post_ids, $days = 30 )
+	{
+		$post_ids = array_values( array_unique( array_filter( array_map( 'intval', (array) $post_ids ) ) ) );
+		if ( empty( $post_ids ) ) return array();
+		$days  = max( 7, min( 90, (int) $days ) );
+		$end   = date( 'Y-m-d' );
+		$start = date( 'Y-m-d', strtotime( '-' . ( $days - 1 ) . ' days' ) );
+
+		// Zero-filled axis so the chart always renders $days points, even with no traffic.
+		$axis = array();
+		for ( $i = 0; $i < $days; $i++ ) { $axis[ date( 'Y-m-d', strtotime( "$start +$i days" ) ) ] = 0; }
+		$series = array();
+		foreach ( $post_ids as $pid ) { $series[ $pid ] = $axis; }
+
+		$method = $this->core->get_option( 'analytics_method', 'private' );
+
+		if ( $method === 'google' || $method === 'matomo' ) {
+			// Scope the report to just these posts' paths. The unscoped site-wide page-day
+			// report is memory-dangerous on 128M hosts; the callers only ever chart the
+			// visible rows anyway.
+			$paths = $this->build_provider_paths( $post_ids );
+			$rows = $method === 'google'
+				? $this->core->get_google_analytics_pages_daily( $start, $end, $paths )
+				: $this->core->get_matomo_analytics_pages_daily( $start, $end, $paths );
+			if ( !empty( $rows ) ) {
+				$map = $this->build_post_path_map( $post_ids );
+				foreach ( $rows as $r ) {
+					$pid = $this->resolve_post_id_from_row( $map, $r['host'], $r['path'] );
+					if ( $pid && isset( $series[ $pid ][ $r['date'] ] ) ) {
+						$series[ $pid ][ $r['date'] ] += (int) $r['visitors'];
+					}
+				}
+			}
+		}
+		else if ( $method === 'private' ) {
+			global $wpdb;
+			$placeholders = implode( ',', array_fill( 0, count( $post_ids ), '%d' ) );
+			$spam_sql = $this->spam_referer_sql();
+			$sql = "SELECT post_id, DATE(visit_date) AS d, COUNT(DISTINCT user_ip) AS visitors
+				FROM {$this->table_name}
+				WHERE post_id IN ($placeholders) AND visit_date >= %s AND visit_date <= %s AND $spam_sql
+				GROUP BY post_id, DATE(visit_date)";
+			$params = array_merge( $post_ids, array( $start . ' 00:00:00', $end . ' 23:59:59' ) );
+			$db_rows = $wpdb->get_results( $wpdb->prepare( $sql, $params ), ARRAY_A );
+			foreach ( (array) $db_rows as $r ) {
+				$pid = (int) $r['post_id'];
+				if ( isset( $series[ $pid ][ $r['d'] ] ) ) $series[ $pid ][ $r['d'] ] = (int) $r['visitors'];
+			}
+		}
+		// plausible / none: no batched daily series available -> zero-filled (chart degrades to flat).
+		// Matomo is handled above: unlike Plausible it exposes a real per-day page report.
+
+		$out = array();
+		foreach ( $series as $pid => $by_date ) {
+			ksort( $by_date );
+			$points = array();
+			foreach ( $by_date as $date => $v ) { $points[] = array( 'date' => $date, 'visitors' => (int) $v ); }
+			$out[ $pid ] = $points;
+		}
+		return $out;
+	}
+
+	// Visitor totals per post over the window, for sorting the posts list by traffic.
+	public function get_posts_visitor_totals( $post_ids, $days = 30 )
+	{
+		$post_ids = array_values( array_unique( array_filter( array_map( 'intval', (array) $post_ids ) ) ) );
+		if ( empty( $post_ids ) ) return array();
+
+		$method = $this->core->get_option( 'analytics_method', 'private' );
+
+		// google / matomo: one light host+path totals report (no date dimension, one row per page
+		// instead of one per page-day). This runs at the end of an already memory-heavy
+		// request over the WHOLE library, so it must never pull the page-day matrix in.
+		if ( $method === 'google' || $method === 'matomo' ) {
+			$days  = max( 7, min( 90, (int) $days ) );
+			$start = date( 'Y-m-d', strtotime( '-' . ( $days - 1 ) . ' days' ) );
+			$end   = date( 'Y-m-d' );
+			$rows  = $method === 'google'
+				? $this->core->get_google_analytics_pages_totals( $start, $end )
+				: $this->core->get_matomo_analytics_pages_totals( $start, $end );
+
+			$totals = array_fill_keys( $post_ids, 0 );
+			if ( empty( $rows ) ) return $totals;
+
+			$map = $this->build_post_path_map( $post_ids );
+			foreach ( $rows as $r ) {
+				$pid = $this->resolve_post_id_from_row( $map, $r['host'], $r['path'] );
+				if ( $pid ) $totals[ $pid ] += (int) $r['visitors'];
+			}
+			return $totals;
+		}
+
+		// Other sources: sum the same daily series the row chart shows.
+		$series = $this->get_posts_visitor_series( $post_ids, $days );
+		$totals = array();
+		foreach ( $series as $pid => $points ) {
+			$sum = 0;
+			foreach ( $points as $p ) { $sum += (int) $p['visitors']; }
+			$totals[ $pid ] = $sum;
+		}
+		return $totals;
+	}
+
+	private function normalize_visitor_path( $path )
+	{
+		$path = (string) $path;
+		$q = strpos( $path, '?' );
+		if ( $q !== false ) $path = substr( $path, 0, $q );
+		return strtolower( '/' . trim( $path, '/' ) );
+	}
+
+	// Build [ "host|path" => post_id ], plus a host-agnostic "*|path" fallback. Provider rows
+	// carry host + path, so multi-domain (Polylang/WPML) posts still resolve to the right id.
+	private function build_post_path_map( $post_ids )
+	{
+		$map = array();
+		foreach ( $post_ids as $pid ) {
+			$pl   = get_permalink( $pid );
+			$host = parse_url( $pl, PHP_URL_HOST );
+			$path = $this->normalize_visitor_path( parse_url( $pl, PHP_URL_PATH ) );
+			$map[ $host . '|' . $path ] = $pid;
+			if ( !isset( $map[ '*|' . $path ] ) ) $map[ '*|' . $path ] = $pid;
+		}
+		return $map;
+	}
+
+	private function resolve_post_id_from_row( $map, $host, $path )
+	{
+		$path = $this->normalize_visitor_path( $path );
+		if ( isset( $map[ $host . '|' . $path ] ) ) return $map[ $host . '|' . $path ];
+		return isset( $map[ '*|' . $path ] ) ? $map[ '*|' . $path ] : 0;
+	}
+
+	// Both slash variants: GA and Matomo match the page path literally.
+	private function build_provider_paths( $post_ids )
+	{
+		$paths = array();
+		foreach ( $post_ids as $pid ) {
+			$p = parse_url( get_permalink( $pid ), PHP_URL_PATH );
+			if ( !$p ) continue;
+			$no_slash = rtrim( $p, '/' );
+			if ( $no_slash === '' ) $no_slash = '/';
+			$paths[] = $no_slash;
+			if ( $no_slash !== '/' ) $paths[] = $no_slash . '/';
+		}
+		return $paths;
+	}
+
 	public function get_top_posts( $args = array() )
 	{
 		// Check Display Source setting and route to appropriate provider
@@ -551,6 +882,9 @@ class Meow_MWSEO_Modules_Analytics
 					$args['limit']
 				);
 
+			case 'matomo':
+				return $this->core->get_matomo_analytics_top_posts( $args );
+
 			case 'none':
 				return array();
 
@@ -559,7 +893,7 @@ class Meow_MWSEO_Modules_Analytics
 				// Private Analytics (original implementation)
 				global $wpdb;
 
-				$where_conditions = array( '1=1' );
+				$where_conditions = array( $this->spam_referer_sql( 'a.referer' ) );
 				$where_values = array();
 
 				if ( $args['start_date'] ) {
@@ -610,6 +944,9 @@ class Meow_MWSEO_Modules_Analytics
 			case 'plausible':
 				return $this->core->get_plausible_analytics_summary( $start_date, $end_date );
 
+			case 'matomo':
+				return $this->core->get_matomo_analytics_summary( $start_date, $end_date );
+
 			case 'none':
 				return array();
 
@@ -618,7 +955,7 @@ class Meow_MWSEO_Modules_Analytics
 				// Private Analytics (original implementation)
 				global $wpdb;
 
-				$where_conditions = array( '1=1' );
+				$where_conditions = array( $this->spam_referer_sql() );
 				$where_values = array();
 
 				if ( $start_date ) {
@@ -637,18 +974,55 @@ class Meow_MWSEO_Modules_Analytics
 					COUNT(*) as total_visits,
 					COUNT(DISTINCT user_ip) as unique_visitors,
 					COUNT(DISTINCT post_id) as unique_posts,
-					SUM(is_logged_in) as logged_in_visits,
-					AVG(CASE WHEN is_logged_in = 0 THEN 1 ELSE 0 END) * 100 as bounce_rate
+					SUM(is_logged_in) as logged_in_visits
 					FROM $this->table_name
 					WHERE $where_clause";
 
+				// Bounce rate: the share of visits that saw a single page. session_id identifies a
+				// visitor (IP + browser), not a session, so a visit is one visitor on one day. It used
+				// to be the share of logged-out rows, which read about 100% on every site.
+				$bounce_sql = "SELECT AVG( pages = 1 ) * 100 FROM (
+					SELECT COUNT(DISTINCT post_id) AS pages
+					FROM $this->table_name
+					WHERE $where_clause
+					GROUP BY COALESCE( session_id, user_ip ), DATE( visit_date )
+				) visits";
+
 				if ( !empty( $where_values ) ) {
 					$query = $wpdb->prepare( $sql, ...$where_values );
+					$bounce_sql = $wpdb->prepare( $bounce_sql, ...$where_values );
 				} else {
 					$query = $sql;
 				}
 
-				return $wpdb->get_row( $query, ARRAY_A );
+				$summary = $wpdb->get_row( $query, ARRAY_A );
+				if ( is_array( $summary ) ) {
+					$bounce_rate = $wpdb->get_var( $bounce_sql );
+					$summary['bounce_rate'] = $bounce_rate === null ? null : round( (float) $bounce_rate, 1 );
+				}
+				return $summary;
+		}
+	}
+
+	/**
+	 * Visitors on the site right now, when the display source can tell us.
+	 * Private Analytics only stores one row per visitor and post per hour, so it cannot
+	 * answer this honestly and the card stays hidden.
+	 */
+	public function get_realtime_data()
+	{
+		switch ( $this->core->get_option( 'analytics_method', 'private' ) ) {
+			case 'google':
+				return $this->core->get_google_analytics_realtime_data();
+
+			case 'plausible':
+				return $this->core->get_plausible_analytics_realtime_data();
+
+			case 'matomo':
+				return $this->core->get_matomo_analytics_realtime_data();
+
+			default:
+				return array();
 		}
 	}
 
@@ -709,19 +1083,22 @@ class Meow_MWSEO_Modules_Analytics
 
 		$where_clause = implode( ' AND ', $where_conditions );
 
+		// Aggregate per page so view counts are true totals over the whole period. A raw
+		// LIMIT'd row dump made every page look like "1 view" once the period got large,
+		// because only the most recent visits (one per page) fit under the cap.
 		$sql = "SELECT
-			a.id,
 			a.post_id,
-			a.visit_date,
 			a.page_url,
-			a.user_agent,
+			COUNT(*) as views,
+			MAX(a.visit_date) as last_visit,
 			p.post_title,
 			p.post_type
 			FROM $this->ai_agents_table a
 			LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID
 			WHERE $where_clause
-			ORDER BY visit_date DESC
-			LIMIT 100";
+			GROUP BY a.post_id, a.page_url, p.post_title, p.post_type
+			ORDER BY views DESC
+			LIMIT 200";
 
 		$query = $wpdb->prepare( $sql, ...$where_values );
 		return $wpdb->get_results( $query, ARRAY_A );
@@ -794,6 +1171,32 @@ class Meow_MWSEO_Modules_Analytics
 		);
 	}
 
+	// Batched total AI-bot hits per post over the window, for the posts-list sort:
+	// one GROUP BY query instead of one query per post in the library.
+	public function get_ai_bots_totals_by_posts( $post_ids, $days = 30 )
+	{
+		global $wpdb;
+
+		$post_ids = array_values( array_unique( array_filter( array_map( 'intval', (array) $post_ids ) ) ) );
+		if ( empty( $post_ids ) ) return array();
+
+		$start_date = date( 'Y-m-d', strtotime( "-{$days} days" ) );
+		$totals = array();
+		foreach ( array_chunk( $post_ids, 5000 ) as $chunk ) {
+			$in = implode( ',', $chunk );
+			$rows = $wpdb->get_results( $wpdb->prepare(
+				"SELECT post_id, COUNT(*) AS hits FROM $this->ai_agents_table
+				WHERE post_id IN ($in) AND visit_date >= %s
+				GROUP BY post_id",
+				$start_date
+			), ARRAY_A );
+			foreach ( (array) $rows as $r ) {
+				$totals[ (int) $r['post_id'] ] = (int) $r['hits'];
+			}
+		}
+		return $totals;
+	}
+
 	/**
 	 * Query bot traffic with flexible filtering and grouping
 	 *
@@ -815,6 +1218,7 @@ class Meow_MWSEO_Modules_Analytics
 			'end_date' => date( 'Y-m-d' ),
 			'post_id' => null,
 			'bot_name' => null,
+			'bot_type' => null,
 			'group_by' => null,
 			'metric' => 'visits'
 		);
@@ -824,6 +1228,18 @@ class Meow_MWSEO_Modules_Analytics
 		// Build WHERE clause
 		$where_conditions = array( '1=1' );
 		$where_values = array();
+
+		// Bot type filter: 'ai' (assistants, training and answer-engine crawlers) vs 'search'
+		// (classic index crawlers). Without this, the table mixes GPTBot with Googlebot and a
+		// "how much AI traffic do I get" question needed one query per bot name.
+		if ( $args['bot_type'] && $args['bot_type'] !== 'all' ) {
+			$names = $this->get_bots_by_type( $args['bot_type'] );
+			if ( !empty( $names ) ) {
+				$placeholders = implode( ',', array_fill( 0, count( $names ), '%s' ) );
+				$where_conditions[] = "bot_name IN ($placeholders)";
+				$where_values = array_merge( $where_values, $names );
+			}
+		}
 
 		if ( $args['start_date'] ) {
 			$where_conditions[] = 'visit_date >= %s';
